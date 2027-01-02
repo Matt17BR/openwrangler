@@ -165,6 +165,7 @@ class Session:
     inspection_boundary: _StepInspectionBoundary | None = None
     find_cache: _FindCache | None = None
     inspection_pipeline: tuple[tuple[int, tuple[str, ...]], dict[str, Any]] | None = None
+    metadata_snapshot: tuple[tuple[int, int, str, bool, str | None, int], dict[str, Any]] | None = None
 
     @property
     def display_frame(self) -> Any:
@@ -854,7 +855,8 @@ class SessionManager:
                 matches = cached.matches
             else:
                 query = FindQuery(text, match_case=match_case, whole_cell=whole_cell)
-                matches = FindMatches.from_masks(scope, session.engine.find_masks(frame, list(scope), query))
+                total_rows, row_indices = session.engine.find_row_indices(frame, list(scope), query)
+                matches = FindMatches.from_row_indices(total_rows, scope, row_indices)
                 session.find_cache = _FindCache(frame, session.revision, key, matches)
             origin = None if start is None else (int(start["row"]), self._find_position(positions, start["columnId"]))
             cell = matches.step(origin, backward=backward, inclusive=include_start)
@@ -1044,8 +1046,7 @@ class SessionManager:
                 column_offset,
                 column_limit,
             )
-            before_page, _before_page_size = read_live_page(
-                session.engine,
+            before_page = session.engine.page(
                 diff_base_view,
                 offset,
                 limit,
@@ -1123,9 +1124,6 @@ class SessionManager:
             bound_step = session.bound_plan[step_index]
             generated_code = compile_plan_with_limits(
                 session.engine, session.bound_plan[: step_index + 1], source=session.source.metadata
-            )
-            retain_boundary = any(
-                step["kind"] in {"customCode", "sqlQuery"} for step in session.bound_plan[: step_index + 1]
             )
             boundary = session.inspection_boundary
             if boundary is None or boundary.revision != revision or boundary.step_id != step_id:
@@ -1222,9 +1220,7 @@ class SessionManager:
                 "Request fewer rows or columns.",
                 maximum_size=MAX_STRICT_RESPONSE_PAYLOAD_BYTES,
             )
-            # Custom Code may produce a different result on replay. Keep only
-            # this validated boundary, independent of ordinary view/page caches.
-            session.inspection_boundary = boundary if retain_boundary else None
+            session.inspection_boundary = boundary
             return response
 
     def apply_draft(
@@ -1853,6 +1849,17 @@ class SessionManager:
             raise EngineError("The active dataframe schema and column lineage are inconsistent.") from error
 
     def _metadata(self, session: Session) -> dict[str, Any]:
+        cache_key = (
+            session.revision,
+            session.view_change_epoch,
+            session.mode,
+            session.draft_step is not None,
+            session.replace_step_id,
+            len(session.undone_steps),
+        )
+        cached_metadata = session.metadata_snapshot
+        if cached_metadata is not None and cached_metadata[0] == cache_key:
+            return cached_metadata[1]
         display_lineage = session.draft_lineage if session.draft_frame is not None else session.committed_lineage
         if display_lineage is None:
             raise EngineError("The active dataframe is missing column lineage.")
@@ -1886,10 +1893,11 @@ class SessionManager:
             metadata["draftStep"] = session.draft_step
         if session.replace_step_id is not None:
             metadata["draftReplacesStepId"] = session.replace_step_id
-        # Responses are serialized after the session lock is released. Return a
-        # detached snapshot so a concurrent mutation cannot retroactively alter
-        # an older response or make its metadata disagree with its revision.
-        return deepcopy(metadata)
+        # Responses are serialized after the session lock is released. Detach
+        # once per state snapshot instead of deepcopying on every scroll page.
+        detached = deepcopy(metadata)
+        session.metadata_snapshot = (cache_key, detached)
+        return detached
 
     def _finish_plan_change(
         self,

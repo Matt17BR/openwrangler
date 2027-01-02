@@ -1678,7 +1678,10 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         summaries: list[dict[str, Any]] = []
         with self._terminal_connection(frame) as (connection, source_sql):
             pending_histograms: list[tuple[dict[str, Any], float, float, list[str], int | None]] = []
-            for column, column_id in selected:
+            column_specs: list[tuple[str, str, str, str, str, str, list[tuple[str, str]]]] = []
+            all_metric_selects: list[tuple[str, str, bool]] = []
+            any_timestamp_ns = False
+            for col_idx, (column, column_id) in enumerate(selected):
                 identifier = _quote_ident(column)
                 raw_type = types[column]
                 semantic_type = _semantic_type(raw_type)
@@ -1742,21 +1745,39 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
                             ("maximum", f"system.main.max({identifier}) FILTER (WHERE {identifier} IS NOT NULL)"),
                         ]
                     )
-                metric_query = f"SELECT {', '.join(expression for _name, expression in metric_fields)} FROM ow"
-                if raw_type == "TIMESTAMP_NS":
-                    metric_query = (
-                        "SELECT "
-                        + ", ".join(f"{expression} AS {_quote_ident(name)}" for name, expression in metric_fields)
-                        + " FROM ow"
+                is_ts_ns = raw_type == "TIMESTAMP_NS"
+                if is_ts_ns:
+                    any_timestamp_ns = True
+                for name, expression in metric_fields:
+                    alias = f"c{col_idx}_{name}"
+                    all_metric_selects.append((alias, expression, is_ts_ns and name in {"minimum", "maximum"}))
+                column_specs.append((column, column_id, identifier, raw_type, semantic_type, valid, metric_fields))
+
+            # Execute all columns' metric aggregates in ONE full-table pass instead of N separate scans.
+            if any_timestamp_ns:
+                inner = (
+                    "SELECT "
+                    + ", ".join(
+                        f"{expression} AS {_quote_ident(alias)}" for alias, expression, _fmt in all_metric_selects
                     )
-                    formatted_metrics = [
-                        _duckdb_timestamp_ns_text(_quote_ident(name))
-                        if name in {"minimum", "maximum"}
-                        else _quote_ident(name)
-                        for name, _expression in metric_fields
-                    ]
-                    metric_query = f"SELECT {', '.join(formatted_metrics)} FROM ({metric_query}) AS ow_metrics"
-                metric_row = _execute_rows(connection, source_sql, metric_query)[0]
+                    + " FROM ow"
+                )
+                outer_fields = [
+                    _duckdb_timestamp_ns_text(_quote_ident(alias)) if fmt else _quote_ident(alias)
+                    for alias, _expression, fmt in all_metric_selects
+                ]
+                batched_metric_query = f"SELECT {', '.join(outer_fields)} FROM ({inner}) AS ow_metrics"
+            else:
+                batched_metric_query = (
+                    f"SELECT {', '.join(expression for _alias, expression, _fmt in all_metric_selects)} FROM ow"
+                )
+            batched_row = _execute_rows(connection, source_sql, batched_metric_query)[0]
+
+            metric_offset = 0
+            for column, column_id, identifier, raw_type, semantic_type, valid, metric_fields in column_specs:
+                field_count = len(metric_fields)
+                metric_row = batched_row[metric_offset : metric_offset + field_count]
+                metric_offset += field_count
                 metrics = dict(zip((name for name, _expression in metric_fields), metric_row, strict=True))
                 total_count = int(metrics["total_count"] or 0)
                 null_count = int(metrics["null_count"] or 0)
@@ -2124,6 +2145,40 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         if not located:
             raise EngineError("The Find match is no longer in the view. Search again.")
         return int(located[0][0]) - 1
+
+    def find_row_indices(
+        self, frame: Any, positions: Sequence[int], query: FindQuery
+    ) -> tuple[int, list[Sequence[int] | None]]:
+        frame = self.normalize(frame)
+        visible = self._visible_columns(frame)
+        types = dict(zip(self._columns(frame), (str(item) for item in frame.types), strict=True))
+        matches = {}
+        for index, position in enumerate(positions):
+            column = visible[position]
+            match = (
+                _duckdb_find_match(_quote_ident(column), types[column], query)
+                if query.could_match(_semantic_type(types[column]))
+                else None
+            )
+            if match is not None:
+                matches[index] = match
+        indices: list[Sequence[int] | None] = [None] * len(positions)
+        if not matches:
+            return 0, indices
+        total = int(self._terminal_scalar(_unordered_rows(frame), "SELECT system.main.count(*) FROM ow") or 0)
+        if total == 0:
+            return 0, indices
+        position = _quote_ident(_unique_internal(self._columns(frame), "__ow_find_position"))
+        aggregates = ", ".join(
+            f"system.main.list({position} - 1 ORDER BY {position}) FILTER (WHERE {match})" for match in matches.values()
+        )
+        (row,) = self._terminal_rows(
+            frame, f"SELECT {aggregates} FROM (SELECT *, row_number() OVER () AS {position} FROM ow) AS ow_find"
+        )
+        for index, matched in zip(matches, row, strict=True):
+            if matched:
+                indices[index] = matched
+        return total, indices
 
     def find_masks(self, frame: Any, positions: Sequence[int], query: FindQuery) -> list[Any | None]:
         frame = self.normalize(frame)

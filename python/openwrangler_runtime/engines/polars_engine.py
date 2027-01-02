@@ -15,7 +15,7 @@ from math import copysign, floor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from ..custom_code_output import append_custom_code_output, capture_custom_code_output, custom_code_error_message
 from ..custom_code_scope import (
@@ -1336,21 +1336,25 @@ class PolarsEngine(DataFrameEngine):
                     _ow_polars_col(sliced, column).str.slice(0, LIVE_PAGE_TEXT_CHARACTER_LIMIT + 1).alias(column)
                 )
             elif temporal_schema[column] == pl.Binary:
-                binary_slice = getattr(_ow_polars_col(sliced, column).bin, "slice", None)
-                if callable(binary_slice):
-                    # Base64 uses four characters per three bytes; keep one overflow byte.
-                    page_expressions.append(
-                        cast(pl.Expr, binary_slice(0, 3 * (LIVE_PAGE_TEXT_CHARACTER_LIMIT // 4) + 1)).alias(column)
-                    )
+                # Base64 uses four characters per three bytes; keep one overflow byte.
+                page_expressions.append(
+                    _ow_polars_col(sliced, column)
+                    .bin.slice(0, 3 * (LIVE_PAGE_TEXT_CHARACTER_LIMIT // 4) + 1)
+                    .alias(column)
+                )
         if page_expressions:
             sliced = sliced.with_columns(page_expressions)
+        sliced_names = sliced.columns
+        name_to_idx = {name: idx for idx, name in enumerate(sliced_names)}
+        col_specs = [(name_to_idx[column], temporal_schema[column]) for column in columns]
+        row_id_idx = name_to_idx.get(row_id) if row_id is not None else None
         rows = []
-        for row_number, row in enumerate(sliced.iter_rows(named=True), start=offset):
+        for row_number, row_tuple in enumerate(sliced.iter_rows(named=False), start=offset):
             rows.append(
                 {
-                    "id": f"r:{row_id}:{row.get(row_id)}" if row_id is not None else f"r:{row_number}",
+                    "id": f"r:{row_id}:{row_tuple[row_id_idx]}" if row_id_idx is not None else f"r:{row_number}",
                     "rowNumber": row_number,
-                    "values": [_polars_query_cell(row.get(column), temporal_schema[column]) for column in columns],
+                    "values": [_polars_query_cell(row_tuple[idx], dtype) for idx, dtype in col_specs],
                 }
             )
         return {
@@ -1596,7 +1600,7 @@ class PolarsEngine(DataFrameEngine):
                 if semantic_type == "float"
                 else _ow_polars_col(schema, column).is_not_null()
             )
-            count_expressions = []
+            hist_col_index = len(numeric_histogram_columns)
             for bin_index in range(bin_count):
                 if bin_index == 0:
                     interval = numeric_value < pl.lit(edges[1])
@@ -1606,25 +1610,23 @@ class PolarsEngine(DataFrameEngine):
                     interval = (numeric_value >= pl.lit(edges[bin_index])) & (
                         numeric_value < pl.lit(edges[bin_index + 1])
                     )
-                count_expressions.append(
-                    (finite & interval.fill_null(False)).sum().alias(f"__open_wrangler_hist_{bin_index}")
+                numeric_histogram_queries.append(
+                    (finite & interval.fill_null(False))
+                    .sum()
+                    .alias(f"__open_wrangler_hist_{hist_col_index}_{bin_index}")
                 )
-            numeric_histogram_queries.append(frame.select(count_expressions))
-            numeric_histogram_columns.append((column, minimum, maximum))
+            numeric_histogram_columns.append((column, minimum, maximum, bin_count))
 
-        numeric_histogram_results = (
-            pl.collect_all(numeric_histogram_queries, engine="streaming") if numeric_histogram_queries else []
-        )
-        for (column, minimum, maximum), histogram in zip(
-            numeric_histogram_columns,
-            numeric_histogram_results,
-            strict=True,
-        ):
-            numeric_histograms[column] = numeric_visualization_from_bin_counts(
-                minimum,
-                maximum,
-                histogram.row(0),
-            )
+        if numeric_histogram_queries:
+            histogram_row = frame.select(numeric_histogram_queries).collect(engine="streaming").row(0)
+            offset_idx = 0
+            for column, minimum, maximum, bin_count in numeric_histogram_columns:
+                numeric_histograms[column] = numeric_visualization_from_bin_counts(
+                    minimum,
+                    maximum,
+                    histogram_row[offset_idx : offset_idx + bin_count],
+                )
+                offset_idx += bin_count
 
         summaries = []
         for index, (column, column_id, raw_type, semantic_type, prefix, _) in enumerate(definitions):
@@ -2052,6 +2054,36 @@ class PolarsEngine(DataFrameEngine):
         if isinstance(positioned, pl.LazyFrame):
             positioned = positioned.collect(engine="streaming")
         return int(positioned.item())
+
+    def find_row_indices(
+        self, frame: Any, positions: Sequence[int], query: FindQuery
+    ) -> tuple[int, list[Sequence[int] | None]]:
+        import polars as pl
+
+        df = frame if isinstance(frame, pl.LazyFrame) else self.normalize(frame)
+        schema = df.collect_schema() if isinstance(df, pl.LazyFrame) else df.schema
+        visible = self._visible_columns(df)
+        expressions = {}
+        for index, position in enumerate(positions):
+            column = visible[position]
+            if not query.could_match(infer_semantic_type(str(schema[column]))):
+                continue
+            match = _polars_find_match(df, column, schema[column], query)
+            if match is not None:
+                expressions[index] = match.alias(f"match_{index}")
+        indices: list[Sequence[int] | None] = [None] * len(positions)
+        if not expressions:
+            return 0, indices
+        # One pass matches every column, including a filtered or sorted lazy view.
+        result = df.select(list(expressions.values()))
+        if isinstance(result, pl.LazyFrame):
+            result = result.collect(engine="streaming")
+        total_rows = int(result.height)
+        for index in expressions:
+            matched = result.get_column(f"match_{index}").arg_true().to_list()
+            if matched:
+                indices[index] = matched
+        return total_rows, indices
 
     def find_masks(self, frame: Any, positions: Sequence[int], query: FindQuery) -> list[Any | None]:
         import polars as pl

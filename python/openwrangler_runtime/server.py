@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -406,12 +407,26 @@ def _state_response_preflight(
             ) from error
         if encoded_frame_slot is not None:
             encoded_frame_slot[0] = frame
-        empty_envelope_bytes = len(encode_response_frame(response_envelope(request_id, {}), MAX_RESPONSE_FRAME_BYTES))
+        empty_envelope_bytes = (
+            len(
+                json.dumps(
+                    response_envelope(request_id, {}),
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            )
+            + 1
+        )
         view_id_bytes = 0
         if view_request_id is not None and "viewRequestId" not in response:
-            view_id_bytes = len(encode_response_frame({"viewRequestId": view_request_id}, MAX_RESPONSE_FRAME_BYTES)) - (
-                2 if response else 3
-            )
+            encoded_view_id = json.dumps(
+                {"viewRequestId": view_request_id},
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            view_id_bytes = len(encoded_view_id) - (1 if response else 2)
         return len(frame) - empty_envelope_bytes + 2 - view_id_bytes
 
     return preflight

@@ -2173,6 +2173,32 @@ class PandasEngine(DataFrameEngine):
             masks.append((mask.view(np.uint8) + ord("0")).tobytes() if mask is not None and mask.any() else None)
         return masks
 
+    def find_row_indices(
+        self, frame: Any, positions: Sequence[int], query: FindQuery
+    ) -> tuple[int, list[Sequence[int] | None]]:
+        import numpy as np
+
+        view = frame if isinstance(frame, _PandasRowView) else None
+        df = view.source if view is not None else self.normalize(frame)
+        total_rows = view.row_count() if view is not None else len(df)
+        visible = self._visible_positions(df)
+        by_source = view is not None and 2 * total_rows >= len(df)
+        indices: list[Sequence[int] | None] = []
+        for position in positions:
+            frame_position = visible[position]
+            if view is None or by_source:
+                mask = _pandas_find_mask(df.iloc[:, frame_position], query)
+                if mask is not None and view is not None:
+                    mask = mask[view.positions]
+            else:
+                mask = _pandas_find_mask(view.column(frame_position), query)
+            if mask is None:
+                indices.append(None)
+                continue
+            matched = np.flatnonzero(mask)
+            indices.append(matched.tolist() if len(matched) else None)
+        return total_rows, indices
+
     def apply_transform(self, frame: Any, step: Mapping[str, Any]) -> Any:
         import numpy as np
         import pandas as pd
@@ -3313,10 +3339,9 @@ def _pandas_ascii_label_matches(labels: Any, query: FindQuery, *, folded: bool =
     """
     import numpy as np
 
-    strings = getattr(np, "strings", np.char)
-    text = labels if query.match_case or folded else strings.lower(labels)
+    text = labels if query.match_case or folded else np.strings.lower(labels)
     needle = query.needle()
-    return np.asarray(text == needle if query.whole_cell else strings.find(text, needle) >= 0, dtype=bool)
+    return np.asarray(text == needle if query.whole_cell else np.strings.find(text, needle) >= 0, dtype=bool)
 
 
 def _pandas_duplicate_row_count(frame: Any) -> int:

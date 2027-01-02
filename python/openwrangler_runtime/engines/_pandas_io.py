@@ -301,8 +301,14 @@ def _pandas_xlsx_rows(
         columns = list(frame.columns)
 
     def rows() -> Any:
-        for values in frame.itertuples(index=False, name=None):
-            yield tuple(None if _pandas_is_missing_scalar(value) else value for value in values)
+        column_lists = []
+        for idx in range(frame.shape[1]):
+            series = frame.iloc[:, idx]
+            values = series.astype(object).where(series.notna(), None).tolist()
+            if series.dtype == object:
+                values = [None if _pandas_is_missing_scalar(value) else value for value in values]
+            column_lists.append(values)
+        yield from zip(*column_lists, strict=True)
 
     return [str(column) for column in columns], rows()
 

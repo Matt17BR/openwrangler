@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import sys
 from collections.abc import Iterable
 from datetime import timedelta
@@ -21,13 +22,18 @@ from .base import is_null_scalar as _is_null_value
 
 
 def _pandas_is_missing_scalar(value: Any) -> bool:
-    import numpy as np
-
-    return bool(
-        _is_null_value(value)
-        or (isinstance(value, (float, np.floating)) and np.isnan(value))
-        or (isinstance(value, Decimal) and value.is_nan())
-    )
+    if value is None:
+        return True
+    if type(value) is float:
+        return math.isnan(value)
+    if _is_null_value(value):
+        return True
+    if isinstance(value, Decimal):
+        return value.is_nan()
+    np_mod = sys.modules.get("numpy")
+    if np_mod is not None and isinstance(value, np_mod.floating):
+        return math.isnan(float(value))
+    return False
 
 
 def _pandas_is_integer_scalar(value: Any) -> bool:

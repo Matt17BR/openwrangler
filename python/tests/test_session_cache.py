@@ -570,7 +570,7 @@ def test_live_page_validation_covers_current_preview_and_inspection_reads(
 
     calls.clear()
     manager.preview_step(session_id, 0, formula_step("double"), 0, 2)
-    assert len(calls) == 2
+    assert len(calls) == 1
 
     calls.clear()
     manager.apply_draft(session_id, 1, 0, 2)

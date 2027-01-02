@@ -1815,9 +1815,12 @@ def test_polars_page_bounds_boxed_strings_without_changing_source_queries(
 
     def observe_rows(frame: pl.DataFrame, *args: Any, **kwargs: Any) -> Iterator[Any]:
         boxed_columns.append(frame.columns)
+        star_idx = frame.columns.index("*") if "*" in frame.columns else None
         for row in cast(Iterator[Any], native_iter_rows(frame, *args, **kwargs)):
             if isinstance(row, dict) and "*" in row:
                 boxed_lengths.append(None if row["*"] is None else len(row["*"]))
+            elif isinstance(row, tuple) and star_idx is not None:
+                boxed_lengths.append(None if row[star_idx] is None else len(row[star_idx]))
             yield row
 
     monkeypatch.setattr(pl.DataFrame, "iter_rows", observe_rows)
@@ -1886,9 +1889,12 @@ def test_polars_page_bounds_binary_boxing_when_native_slicing_is_available(
 
     def observe_rows(frame: pl.DataFrame, *args: Any, **kwargs: Any) -> Iterator[Any]:
         boxed_columns.append(frame.columns)
+        star_idx = frame.columns.index("*") if "*" in frame.columns else None
         for row in cast(Iterator[Any], native_iter_rows(frame, *args, **kwargs)):
             if isinstance(row, dict) and "*" in row:
                 boxed_values.append(row["*"])
+            elif isinstance(row, tuple) and star_idx is not None:
+                boxed_values.append(row[star_idx])
             yield row
 
     def observe_batch(frame: pl.DataFrame, *args: Any, **kwargs: Any) -> pl.DataFrame:
