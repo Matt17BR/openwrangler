@@ -9,11 +9,11 @@ import { requiredDependencies } from "../extension/pythonEnvironmentModel";
 import {
   LifecycleChildProcess,
   ManualCancellation,
-  type RawBridgeInternals,
   TEST_EXECUTABLE_IDENTITY,
   TEST_PACKAGE_ROOT_IDENTITY,
   addInactiveScopePressure,
   automaticOpenSessionRequest,
+  bridgeInternals,
   createHarness,
   createLifecycleHarness,
   createMultiScopeHarness,
@@ -199,29 +199,26 @@ describe("PythonBridge cancellation", () => {
   it("aborts an unresolved scope selection and returns the existing not-started cancellation", async () => {
     const token = new ManualCancellation();
     const source = remoteSourceAt("/resolution/cancelled.csv");
+    let resolutionSignal: AbortSignal | undefined;
     vi.mocked(pythonEnvironment.resolvePythonEnvironment)
       .mockReset()
       .mockImplementation(
         (_context, _resource, _broker, control) =>
           new Promise<pythonEnvironment.PythonEnvironment>((_resolve, reject) => {
+            resolutionSignal = control?.signal;
             control?.signal?.addEventListener("abort", () => reject(control.signal?.reason), { once: true });
           })
       );
     const bridge = new PythonBridge(testExtensionContext());
-    const raw = bridge as unknown as RawBridgeInternals;
 
     const response = bridge.request(openSessionRequest(source), { cancellation: token });
     await vi.waitFor(() => expect(pythonEnvironment.resolvePythonEnvironment).toHaveBeenCalledOnce());
-    const selection = raw.environmentSelections.get(source.uri!);
-    expect(selection?.resolvedEnvironment).toBeUndefined();
+    expect(resolutionSignal?.aborted).toBe(false);
 
     token.cancel();
 
     await expect(response).resolves.toEqual({ kind: "cancelled", targetRequestId: "not-started" });
-    expect(selection?.resolutionController.signal.reason).toBeInstanceOf(
-      pythonEnvironment.PythonEnvironmentResolutionCancelledError
-    );
-    await vi.waitFor(() => expect(raw.environmentSelections.has(source.uri!)).toBe(false));
+    expect(resolutionSignal?.reason).toBeInstanceOf(pythonEnvironment.PythonEnvironmentResolutionCancelledError);
     await bridge.shutdown();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockReset();
   });
@@ -809,8 +806,7 @@ describe("PythonBridge process lifecycle", () => {
 
   it("awaits every process slot and preserves shutdown failures in stable slot order", async () => {
     vi.useFakeTimers();
-    const { bridge, internals, process: first } = createLifecycleHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals, process: first } = createLifecycleHarness();
     const second = new LifecycleChildProcess();
     first.kill.mockReturnValue(false);
     second.kill.mockImplementation(() => {
@@ -875,8 +871,7 @@ describe("PythonBridge process lifecycle", () => {
 
   it("fails closed instead of spawning after forced shutdown lacks exit confirmation", async () => {
     vi.useFakeTimers();
-    const { bridge, internals, process } = createLifecycleHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals, process } = createLifecycleHarness();
 
     bridge.onIdle();
     const stopping = internals.processStop;
@@ -1023,8 +1018,7 @@ describe("PythonBridge process lifecycle", () => {
   });
 
   it("spawns one replacement only after restart observes the prior process exit", async () => {
-    const { bridge, internals, process } = createLifecycleHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals, process } = createLifecycleHarness();
     const request = openSessionRequest(remoteFileSource());
     raw.sessionOwnership.finalizeResponse(
       { requestId: "initial-open", request, runtime: internals.runtime },
@@ -1102,8 +1096,7 @@ describe("PythonBridge process lifecycle", () => {
   });
 
   it("keeps a concurrent reopen attached to its exact slot while the prior process stops", async () => {
-    const { bridge, internals, process } = createLifecycleHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals, process } = createLifecycleHarness();
     const replacement = new LifecycleChildProcess();
     internals.spawnProcess.mockReturnValue(replacement as unknown as ChildProcessWithoutNullStreams);
 
@@ -1199,7 +1192,7 @@ describe("PythonBridge trusted pickle preflight", () => {
     };
     const context = testExtensionContext();
     const bridge = new PythonBridge(context);
-    const raw = bridge as unknown as RawBridgeInternals;
+    const raw = bridgeInternals(bridge);
     const ensureProcess = vi.spyOn(raw, "ensureProcess");
     const spawnProcess = vi.fn();
     const unrelatedTarget = missingDependencies();

@@ -10,12 +10,12 @@ import { requiredDependencies } from "../extension/pythonEnvironmentModel";
 import { discoverDuckDBTableNames } from "../extension/files/duckdbTableNames";
 import {
   LifecycleChildProcess,
-  type RawBridgeInternals,
   TEST_EXECUTABLE_IDENTITY,
   TEST_PACKAGE_ROOT_IDENTITY,
   type TestMissingDependencies,
   type TestPythonEnvironment,
   automaticOpenSessionRequest,
+  bridgeInternals,
   createEnvironmentHarness,
   deferred,
   missingDependencies,
@@ -596,7 +596,7 @@ describe("PythonBridge environment resource selection", () => {
     firstProcess.stdin.on("data", (chunk: Buffer) => firstWrites.push(chunk.toString()));
     secondProcess.stdin.on("data", (chunk: Buffer) => secondWrites.push(chunk.toString()));
     const bridge = new PythonBridge(testExtensionContext());
-    const raw = bridge as unknown as RawBridgeInternals;
+    const raw = bridgeInternals(bridge);
     const spawnProcess = vi.fn((executable: string) =>
       executable === firstEnvironment.executable
         ? (firstProcess as unknown as ChildProcessWithoutNullStreams)
@@ -706,8 +706,7 @@ describe("PythonBridge environment resource selection", () => {
     vi.spyOn(vscode.workspace, "getWorkspaceFolder").mockImplementation((resource) =>
       resource.path.startsWith("/first/") ? firstFolder : secondFolder
     );
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
     await internals.prepareRequest(openSessionRequest(remoteSourceAt("/first/data.csv")));
@@ -840,8 +839,7 @@ describe("PythonBridge environment resource selection", () => {
     const firstSource = remoteSourceAt("/single-flight/first.csv");
     const secondSource = remoteSourceAt("/single-flight/second.csv");
     const probe = deferred<{ missing: string[] }>();
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockReturnValue(probe.promise);
 
@@ -864,8 +862,7 @@ describe("PythonBridge environment resource selection", () => {
     const source = remoteSourceAt("/single-flight/newer-state.csv");
     const staleProbe = deferred<{ missing: string[] }>();
     const currentProbe = deferred<{ missing: string[] }>();
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies)
       .mockReturnValueOnce(staleProbe.promise)
@@ -904,8 +901,7 @@ describe("PythonBridge environment resource selection", () => {
     const firstSource = remoteSourceAt("/single-flight/post-resolution-first.csv");
     const secondSource = remoteSourceAt("/single-flight/post-resolution-second.csv");
     const probe = deferred<{ missing: string[] }>();
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockReturnValue(probe.promise);
 
@@ -987,7 +983,7 @@ describe("PythonBridge environment resource selection", () => {
     const resolution = deferred<typeof environment>();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockReturnValue(resolution.promise);
     const bridge = new PythonBridge(testExtensionContext());
-    const internals = bridge as unknown as RawBridgeInternals;
+    const internals = bridgeInternals(bridge);
 
     const preparation = internals.prepareRequest(openSessionRequest(source));
     await vi.waitFor(() => expect(pythonEnvironment.resolvePythonEnvironment).toHaveBeenCalledOnce());
@@ -1017,7 +1013,7 @@ describe("PythonBridge environment resource selection", () => {
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockReturnValue(probe.promise);
     const bridge = new PythonBridge(testExtensionContext());
-    const internals = bridge as unknown as RawBridgeInternals;
+    const internals = bridgeInternals(bridge);
 
     const preparation = internals.prepareRequest(openSessionRequest(source));
     await vi.waitFor(() => expect(pythonEnvironment.probeDependencies).toHaveBeenCalledOnce());
@@ -1036,8 +1032,7 @@ describe("PythonBridge environment resource selection", () => {
   });
 
   it("leases one exact scope through deferred environment resolution and dependency probing", async () => {
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     const targetSource = remoteSourceAt("/retention/deferred.csv");
     const targetEnvironment = {
       ...environment,
@@ -1093,8 +1088,7 @@ describe("PythonBridge environment resource selection", () => {
   });
 
   it("does not let a stale environment-resolution callback overwrite a same-key recreation", async () => {
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     const source = remoteSourceAt("/recreated/resolution.csv");
     const staleEnvironment = {
       ...environment,
@@ -1140,8 +1134,7 @@ describe("PythonBridge environment resource selection", () => {
   });
 
   it("does not let a stale dependency probe publish after a same-key recreation", async () => {
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     const source = remoteSourceAt("/recreated/probe.csv");
     const staleEnvironment = {
       ...environment,
