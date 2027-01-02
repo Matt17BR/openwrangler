@@ -7,8 +7,8 @@ if (length(args) != 0L) {
 startup_names <- c(
   "OPEN_WRANGLER_R_RUNTIME_ROOT",
   "OPEN_WRANGLER_R_DOCUMENT_ROOT",
-  "OPEN_WRANGLER_R_RESPONSE_ROOT",
-  "OPEN_WRANGLER_R_EXPORT_ROOT"
+  "OPEN_WRANGLER_R_EXPORT_ROOT",
+  "OPEN_WRANGLER_R_READY_MARKER"
 )
 startup_values <- Sys.getenv(startup_names, unset = NA_character_)
 Sys.unsetenv(startup_names)
@@ -18,8 +18,8 @@ if (anyNA(startup_values) || any(!nzchar(startup_values))) {
 
 runtime_root <- normalizePath(startup_values[[1L]], winslash = "/", mustWork = TRUE)
 document_root <- normalizePath(startup_values[[2L]], winslash = "/", mustWork = TRUE)
-response_root <- normalizePath(startup_values[[3L]], winslash = "/", mustWork = TRUE)
-export_root <- normalizePath(startup_values[[4L]], winslash = "/", mustWork = TRUE)
+export_root <- normalizePath(startup_values[[3L]], winslash = "/", mustWork = TRUE)
+ready_marker <- startup_values[[4L]]
 
 protocol_version <- 5L
 maximum_request_bytes <- 16L * 1024L * 1024L
@@ -51,31 +51,23 @@ bounded_message <- function(error, fallback) {
   }
 }
 
-atomic_write_raw <- function(path, bytes) {
-  if (!is.raw(bytes)) stop("Open Wrangler received a non-raw response payload.", call. = FALSE)
-  temporary <- file.path(
-    response_root,
-    sprintf(".%s-%d-%08x.tmp", basename(path), Sys.getpid(), sample.int(.Machine$integer.max, 1L))
-  )
-  connection <- NULL
-  completed <- FALSE
-  on.exit({
-    if (!is.null(connection)) try(close(connection), silent = TRUE)
-    if (!completed && file.exists(temporary)) try(unlink(temporary, force = TRUE), silent = TRUE)
-  }, add = TRUE)
-  connection <- file(temporary, open = "wb")
-  writeBin(bytes, connection, useBytes = TRUE)
-  flush(connection)
-  close(connection)
-  connection <- NULL
-  if (!file.rename(temporary, path)) {
-    stop("Open Wrangler could not publish an R process response.", call. = FALSE)
+record_separator <- as.raw(30L)
+ready_header <- c(
+  record_separator,
+  charToRaw(paste0("OPENWRANGLER_R_PROCESS_READY:", ready_marker)),
+  record_separator
+)
+
+emit_ready_raw <- function(bytes) {
+  if (!is.raw(bytes) || length(bytes) > maximum_ready_bytes) {
+    stop("Open Wrangler rejected an oversized R process startup response.", call. = FALSE)
   }
-  completed <- TRUE
+  cat(rawToChar(c(ready_header, bytes, record_separator)), sep = "")
+  flush(stdout())
   invisible(NULL)
 }
 
-atomic_write_json <- function(path, value, maximum_bytes) {
+emit_ready_json <- function(value) {
   encoded <- as.character(jsonlite::toJSON(
     value,
     auto_unbox = TRUE,
@@ -84,26 +76,18 @@ atomic_write_json <- function(path, value, maximum_bytes) {
     null = "null",
     pretty = FALSE
   ))
-  bytes <- charToRaw(enc2utf8(encoded))
-  if (length(bytes) > maximum_bytes) {
-    stop("Open Wrangler rejected an oversized R process response.", call. = FALSE)
-  }
-  atomic_write_raw(path, bytes)
+  emit_ready_raw(charToRaw(enc2utf8(encoded)))
 }
 
-ready_path <- file.path(response_root, "ready.json")
-
 if (!requireNamespace("jsonlite", quietly = TRUE)) {
-  atomic_write_raw(
-    ready_path,
+  emit_ready_raw(
     charToRaw('{"protocolVersion":5,"status":"error","message":"Open Wrangler requires the jsonlite R package."}')
   )
   quit(save = "no", status = 1L, runLast = FALSE)
 }
 
 if (!requireNamespace("rlang", quietly = TRUE)) {
-  atomic_write_raw(
-    ready_path,
+  emit_ready_raw(
     charToRaw('{"protocolVersion":5,"status":"error","message":"Open Wrangler requires the rlang R package."}')
   )
   quit(save = "no", status = 1L, runLast = FALSE)
@@ -244,7 +228,7 @@ initialized <- tryCatch(
       message = bounded_message(error, "Open Wrangler could not execute the R document.")
     )
     if (inherits(error, "openwrangler_native_r_dependency_error")) response$requirements <- error$requirements
-    atomic_write_json(ready_path, response, maximum_ready_bytes)
+    emit_ready_json(response)
     NULL
   }
 )
@@ -294,14 +278,7 @@ if (length(ready_bytes) > maximum_ready_bytes) {
   }
   ready_bytes <- best_bytes
 }
-atomic_write_raw(ready_path, ready_bytes)
-
-record_separator <- as.raw(30L)
-cat(
-  rawToChar(c(record_separator, charToRaw("OPENWRANGLER_R_PROCESS_READY"), record_separator)),
-  sep = ""
-)
-flush(stdout())
+emit_ready_raw(ready_bytes)
 
 input <- file("stdin", open = "rb")
 on.exit(try(close(input), silent = TRUE), add = TRUE)

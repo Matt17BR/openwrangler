@@ -23,11 +23,7 @@ export const MAX_DISCOVERY_VARIABLES = 256;
 export const MAX_VARIABLE_NAME_BYTES = 1_024;
 
 const R_PROCESS_RECORD_SEPARATOR = 0x1e;
-const R_PROCESS_READY_MARKER = Buffer.concat([
-  Buffer.from([R_PROCESS_RECORD_SEPARATOR]),
-  Buffer.from("OPENWRANGLER_R_PROCESS_READY", "utf8"),
-  Buffer.from([R_PROCESS_RECORD_SEPARATOR])
-]);
+const R_PROCESS_READY_PREFIX = "OPENWRANGLER_R_PROCESS_READY:";
 const GRACEFUL_STOP_MS = 2_000;
 const TERMINATION_STOP_MS = 1_000;
 const FORCED_STOP_MS = 2_000;
@@ -47,7 +43,6 @@ export interface ProcessClose {
 export interface OwnedProcess {
   readonly child: ChildProcessWithoutNullStreams;
   readonly root: string;
-  readonly responseRoot: string;
   readonly exportRoot: string;
   readonly closed: Promise<ProcessClose>;
   readonly stdoutReader: RProcessStdoutReader;
@@ -58,8 +53,9 @@ export interface OwnedProcess {
   closeState?: ProcessClose;
 }
 
-export function buildRProcessBootstrapCode(processAgent: string, readyPath: string): string {
+export function buildRProcessBootstrapCode(processAgent: string, readyMarker: string): string {
   const payloadPrefix = `{"protocolVersion":${PROCESS_PROTOCOL_VERSION},"status":"error","message":`;
+  const readyHeader = `\x1e${R_PROCESS_READY_PREFIX}${readyMarker}\x1e`;
   return `
 base::local({
   base::tryCatch({
@@ -68,18 +64,14 @@ ${buildRDependencyPreflightCode("selected Rscript")}
   }, error = function(.__ow_error) {
     if (!base::inherits(.__ow_error, ${rStringExpression(R_DEPENDENCY_FAILURE_CLASS)})) base::stop(.__ow_error)
 ${buildRDependencySerializationCode()}
-    .__ow_ready_path <- ${rStringExpression(readyPath)}
-    .__ow_temporary <- base::paste0(.__ow_ready_path, ".dependency-", base::Sys.getpid(), ".tmp")
     .__ow_payload <- base::paste0(
       ${rStringExpression(payloadPrefix)},
       .__ow_dependency_json_string(base::conditionMessage(.__ow_error)),
       ',"requirements":', .__ow_dependency_requirements_json(.__ow_error$requirements),
       "}"
     )
-    base::writeLines(.__ow_payload, .__ow_temporary, useBytes = TRUE)
-    if (!base::file.rename(.__ow_temporary, .__ow_ready_path)) {
-      base::stop("Open Wrangler could not publish its R dependency failure.", call. = FALSE)
-    }
+    base::cat(${rStringExpression(readyHeader)}, .__ow_payload, "\\x1e", sep = "")
+    base::flush(base::stdout())
     base::quit(save = "no", status = 1L, runLast = FALSE)
   })
 })
@@ -89,8 +81,8 @@ ${buildRDependencySerializationCode()}
 export function createOwnedProcess(
   child: ChildProcessWithoutNullStreams,
   root: string,
-  responseRoot: string,
   exportRoot: string,
+  readyMarker: string,
   onUnexpectedClose: (error: Error) => void
 ): OwnedProcess {
   let resolveClosed!: (value: ProcessClose) => void;
@@ -100,7 +92,6 @@ export function createOwnedProcess(
   class OwnedProcessImpl implements OwnedProcess {
     readonly child = child;
     readonly root = root;
-    readonly responseRoot = responseRoot;
     readonly exportRoot = exportRoot;
     readonly closed = closed;
     readonly stdoutReader: RProcessStdoutReader;
@@ -112,6 +103,8 @@ export function createOwnedProcess(
 
     constructor() {
       this.stdoutReader = new RProcessStdoutReader(
+        readyMarker,
+        MAX_READY_BYTES + 1,
         R_KERNEL_MAX_RESPONSE_BYTES + 1,
         (frame) => {
           const waiter = this.responseWaiter;
@@ -148,7 +141,9 @@ export function createOwnedProcess(
       onUnexpectedClose(processClosedError(owned));
     }
   });
-  child.once("exit", (code, signal) => {
+  let exitedState: ProcessClose | undefined;
+  let stdoutEnded = false;
+  const finalizeClose = (code: number | null, signal: NodeJS.Signals | null): void => {
     if (owned.closeState) return;
     const state = Object.freeze({ code, signal });
     owned.closeState = state;
@@ -157,30 +152,51 @@ export function createOwnedProcess(
     child.stdout.destroy();
     child.stderr.destroy();
     onUnexpectedClose(processClosedError(owned));
+  };
+  child.stdout.once("end", () => {
+    stdoutEnded = true;
+    if (exitedState) finalizeClose(exitedState.code, exitedState.signal);
+  });
+  child.once("exit", (code, signal) => {
+    exitedState = Object.freeze({ code, signal });
+    if (stdoutEnded) finalizeClose(code, signal);
+  });
+  child.once("close", (code, signal) => {
+    finalizeClose(exitedState?.code ?? code, exitedState?.signal ?? signal);
   });
   return owned;
 }
 
 export class RProcessStdoutReader {
+  private readonly readyMarkerBuffer: Buffer;
   private readonly startupBuffer: Buffer[] = [];
   private startupLength = 0;
-  private startupSeen = false;
+  private startupMarkerSeen = false;
+  private startupPayloadSeen = false;
   private buffered = Buffer.alloc(0);
   private bufferedLength = 0;
   failure?: Error;
   private settled = false;
-  private resolveReady!: () => void;
+  private resolveReady!: (payload: string) => void;
   private rejectReady!: (error: Error) => void;
-  readonly readyPromise = new Promise<void>((resolve, reject) => {
+  readonly readyPromise = new Promise<string>((resolve, reject) => {
     this.resolveReady = resolve;
     this.rejectReady = reject;
   });
 
   constructor(
+    readyMarker: string,
+    private readonly maximumReadyBytes: number,
     private readonly maximumFrameBytes: number,
     private readonly onFrame: (payload: string) => void,
     private readonly onFailure: (error: Error) => void
-  ) {}
+  ) {
+    this.readyMarkerBuffer = Buffer.concat([
+      Buffer.from([R_PROCESS_RECORD_SEPARATOR]),
+      Buffer.from(`${R_PROCESS_READY_PREFIX}${readyMarker}`, "utf8"),
+      Buffer.from([R_PROCESS_RECORD_SEPARATOR])
+    ]);
+  }
 
   accept(chunk: Buffer | Uint8Array | string): void {
     if (this.failure) return;
@@ -188,25 +204,21 @@ export class RProcessStdoutReader {
     if (Buffer.isBuffer(chunk)) bytes = chunk;
     else if (typeof chunk === "string") bytes = Buffer.from(chunk, "utf8");
     else bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-    if (!this.startupSeen) {
+    if (!this.startupMarkerSeen) {
       if (bytes.length === 0) return;
       this.startupBuffer.push(bytes);
       this.startupLength += bytes.length;
       const combined = Buffer.concat(this.startupBuffer, this.startupLength);
-      const marker = combined.indexOf(R_PROCESS_READY_MARKER);
+      const marker = combined.indexOf(this.readyMarkerBuffer);
       if (marker !== -1) {
-        this.startupSeen = true;
+        this.startupMarkerSeen = true;
         this.startupBuffer.length = 0;
         this.startupLength = 0;
-        if (!this.settled) {
-          this.settled = true;
-          this.resolveReady();
-        }
-        const remainder = combined.subarray(marker + R_PROCESS_READY_MARKER.length);
+        const remainder = combined.subarray(marker + this.readyMarkerBuffer.length);
         if (remainder.length > 0) this.acceptFrames(remainder);
         return;
       }
-      const retain = R_PROCESS_READY_MARKER.length - 1;
+      const retain = this.readyMarkerBuffer.length - 1;
       if (combined.length > retain) {
         const kept = combined.subarray(combined.length - retain);
         this.startupBuffer.length = 0;
@@ -228,53 +240,70 @@ export class RProcessStdoutReader {
     this.onFailure(error);
   }
 
+  private currentLimit(): number {
+    return this.startupPayloadSeen ? this.maximumFrameBytes : this.maximumReadyBytes;
+  }
+
+  private dispatchFrame(payload: string): void {
+    if (!this.startupPayloadSeen) {
+      this.startupPayloadSeen = true;
+      if (!this.settled) {
+        this.settled = true;
+        this.resolveReady(payload);
+      }
+      return;
+    }
+    if (payload.length > 0) this.onFrame(payload);
+  }
+
   private acceptFrames(bytes: Buffer): void {
     let offset = 0;
     while (offset < bytes.length) {
+      const limit = this.currentLimit();
       const separator = bytes.indexOf(R_PROCESS_RECORD_SEPARATOR, offset);
       if (this.bufferedLength === 0) {
         if (separator === -1) {
           const remainder = bytes.length - offset;
-          if (remainder >= this.maximumFrameBytes) {
+          if (remainder >= limit) {
             this.fail(new Error("The R process response frame exceeded its byte limit."));
             return;
           }
-          this.append(bytes.subarray(offset));
+          this.append(bytes.subarray(offset), limit);
           return;
         }
         const frameLength = separator - offset + 1;
-        if (frameLength > this.maximumFrameBytes) {
+        if (frameLength > limit) {
           this.fail(new Error("The R process response frame exceeded its byte limit."));
           return;
         }
         const payload = this.decodeFrame(bytes.subarray(offset, separator));
         if (payload === undefined) return;
         offset = separator + 1;
-        if (payload.length > 0) this.onFrame(payload);
+        this.dispatchFrame(payload);
         continue;
       }
       if (separator !== -1) {
         const take = separator - offset;
         const frameLength = this.bufferedLength + take + 1;
-        if (frameLength > this.maximumFrameBytes) {
+        if (frameLength > limit) {
           this.fail(new Error("The R process response frame exceeded its byte limit."));
           return;
         }
-        this.append(bytes.subarray(offset, separator));
+        this.append(bytes.subarray(offset, separator), limit);
         const frameBytes = this.buffered.subarray(0, this.bufferedLength);
         const payload = this.decodeFrame(frameBytes);
         if (payload === undefined) return;
         this.bufferedLength = 0;
         offset = separator + 1;
-        if (payload.length > 0) this.onFrame(payload);
+        this.dispatchFrame(payload);
         continue;
       }
       const remainder = bytes.length - offset;
-      if (this.bufferedLength + remainder >= this.maximumFrameBytes) {
+      if (this.bufferedLength + remainder >= limit) {
         this.fail(new Error("The R process response frame exceeded its byte limit."));
         return;
       }
-      this.append(bytes.subarray(offset));
+      this.append(bytes.subarray(offset), limit);
       return;
     }
   }
@@ -288,13 +317,13 @@ export class RProcessStdoutReader {
     }
   }
 
-  private append(bytes: Buffer): void {
+  private append(bytes: Buffer, limit: number): void {
     if (bytes.length === 0) return;
     const required = this.bufferedLength + bytes.length;
     if (required > this.buffered.length) {
       let capacity = Math.max(16_384, this.buffered.length);
       while (capacity < required) {
-        capacity = Math.min(this.maximumFrameBytes, Math.max(required, capacity * 2));
+        capacity = Math.min(limit, Math.max(required, capacity * 2));
       }
       if (capacity < required) capacity = required;
       const replacement = Buffer.allocUnsafe(capacity);

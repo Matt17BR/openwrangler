@@ -585,7 +585,6 @@ async function fixture(managed = true) {
     [key: string]: unknown;
     child: typeof child;
     root: string;
-    responseRoot: string;
     exportRoot: string;
     rootCleanupSafe: boolean;
     closed: Promise<{ code: number; signal: null }>;
@@ -593,14 +592,13 @@ async function fixture(managed = true) {
     responseWaiter?: { resolve(payload: string): void; reject(error: Error): void; requestId: string };
     stdoutReader: {
       failure?: Error;
-      readyPromise: Promise<void>;
+      readyPromise: Promise<string>;
       accept(chunk: Buffer): void;
       fail(error: Error): void;
     };
   } = {
     child,
     root,
-    responseRoot: root,
     exportRoot: root,
     rootCleanupSafe: true,
     closed: new Promise<{ code: number; signal: null }>((resolve) => {
@@ -609,7 +607,7 @@ async function fixture(managed = true) {
     closeState: undefined as { code: number; signal: null } | undefined,
     stdoutReader: {
       failure: undefined as Error | undefined,
-      readyPromise: Promise.resolve(),
+      readyPromise: Promise.resolve(""),
       accept() {},
       fail() {}
     }

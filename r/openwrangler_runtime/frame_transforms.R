@@ -2631,6 +2631,43 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       result
     }
 
+    vectorized_distinct_text <- function(values, operation, operation_name, vectorized_fn, scalar_fn, allow_na_output = FALSE) {
+      # Each distinct value is evaluated once in C/vectorized R; only errors fall back to row-order scalar checks.
+      first_rows <- which(!duplicated.default(values))
+      distinct <- values[first_rows]
+      transformed <- rep(NA_character_, length(distinct))
+      present <- which(!is.na(distinct))
+      if (length(present) > 0L) {
+        converted <- tryCatch({
+          normalized <- profile_text_values(distinct[present], first_rows[present], paste0(operation, " value"))
+          output <- vectorized_fn(normalized)
+          if (!allow_na_output && anyNA(output)) {
+            NULL
+          } else if (allow_na_output) {
+            keep <- which(!is.na(output))
+            if (length(keep) > 0L) {
+              output[keep] <- profile_text_values(output[keep], first_rows[present[keep]])
+            }
+            output
+          } else {
+            profile_text_values(output, first_rows[present])
+          }
+        }, openwrangler_r_frame_error = function(error) {
+          if (error$code %in% c("invalid-text", "text-too-large")) NULL else stop(error)
+        })
+        if (is.null(converted)) {
+          converted <- vapply(present, function(index) {
+            text <- bounded_utf8(distinct[[index]], sprintf("%s value %d", operation, first_rows[[index]]))
+            out <- scalar_fn(text)
+            if (allow_na_output && is.character(out) && length(out) == 1L && is.na(out)) return(NA_character_)
+            bounded_operation_output(out, operation_name)
+          }, character(1L), USE.NAMES = FALSE)
+        }
+        transformed[present] <- converted
+      }
+      transformed[match(values, distinct)]
+    }
+
     case_text_values <- function(values, operation) {
       transform <- switch(
         operation,
@@ -2639,35 +2676,7 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         abort("internal-error", "the R case transform is unsupported")
       )
       operation_name <- if (identical(operation, "lowerText")) "Lowercase" else "Uppercase"
-      # Each distinct value is converted once, in first-row order, so failures still name the earliest row.
-      first_rows <- which(!duplicated.default(values))
-      distinct <- values[first_rows]
-      transformed <- rep(NA_character_, length(distinct))
-      start <- 1
-      while (start <= length(distinct)) {
-        count <- min(maximum_operation_output_chunk_rows, length(distinct) - start + 1L)
-        selected <- seq.int(start, length.out = count)
-        present <- selected[!is.na(distinct[selected])]
-        if (length(present) > 0L) {
-          converted <- tryCatch({
-            normalized <- profile_text_values(distinct[present], first_rows[present], paste0(operation, " value"))
-            output <- transform(normalized)
-            if (anyNA(output)) NULL else profile_text_values(output, first_rows[present])
-          }, openwrangler_r_frame_error = function(error) {
-            if (error$code %in% c("invalid-text", "text-too-large")) NULL else stop(error)
-          })
-          if (is.null(converted)) {
-            # Replay this batch in row order: an earlier output failure precedes a later input failure.
-            converted <- vapply(present, function(index) {
-              text <- bounded_utf8(distinct[[index]], sprintf("%s value %d", operation, first_rows[[index]]))
-              bounded_operation_output(transform(text), operation_name)
-            }, character(1L), USE.NAMES = FALSE)
-          }
-          transformed[present] <- converted
-        }
-        start <- start + count
-      }
-      transformed[match(values, distinct)]
+      vectorized_distinct_text(values, operation, operation_name, transform, transform)
     }
 
     # Text transforms depend only on the value, so each distinct value is evaluated once, at its first row. Evaluating
@@ -2681,7 +2690,16 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       vapply(distinct$first_rows, evaluate, character(1L), USE.NAMES = FALSE)[distinct$keys]
     }
 
-    transform_text_column_at <- function(value, position, old_name, new_name, operation, transform, library = "base") {
+    transform_text_column_at <- function(
+      value,
+      position,
+      old_name,
+      new_name,
+      operation,
+      transform,
+      library = "base",
+      vectorized_transform = NULL
+    ) {
       operation_name <- switch(
         operation,
         lowerText = "Lowercase",
@@ -2737,6 +2755,15 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       source_values <- as.character(result[[position]])
       transformed <- if (operation %in% c("lowerText", "upperText")) {
         case_text_values(source_values, operation)
+      } else if (!is.null(vectorized_transform)) {
+        vectorized_distinct_text(
+          source_values,
+          operation,
+          operation_name,
+          vectorized_transform,
+          transform,
+          allow_na_output = identical(operation, "splitText")
+        )
       } else {
         map_distinct_text(distinct_text_rows(source_values), function(index) {
           if (is.na(source_values[[index]])) return(NA_character_)
@@ -2789,8 +2816,30 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       )
     }
 
+    capitalize_text_vectorized <- function(values) {
+      output <- values
+      non_empty <- nzchar(values)
+      if (any(non_empty)) {
+        present <- values[non_empty]
+        output[non_empty] <- paste0(
+          toupper(substr(present, 1L, 1L)),
+          tolower(substr(present, 2L, nchar(present, type = "chars")))
+        )
+      }
+      output
+    }
+
     capitalize_text_column_at <- function(value, position, old_name, new_name = NULL, library = "base") {
-      transform_text_column_at(value, position, old_name, new_name, "capitalizeText", capitalize_text_value, library)
+      transform_text_column_at(
+        value,
+        position,
+        old_name,
+        new_name,
+        "capitalizeText",
+        capitalize_text_value,
+        library,
+        vectorized_transform = capitalize_text_vectorized
+      )
     }
 
     strip_text_column_at <- function(value, position, old_name, characters = NULL, new_name = NULL, library = "base") {
@@ -2809,7 +2858,26 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         if (length(retained) == 0L) return("")
         paste0(source_characters[seq.int(retained[[1L]], retained[[length(retained)]])], collapse = "")
       }
-      transform_text_column_at(value, position, old_name, new_name, "stripText", strip_value, library)
+      escaped_class <- paste0(
+        vapply(
+          strip_characters,
+          function(ch) if (ch %in% c("\\", "]", "[", "^", "-")) paste0("\\", ch) else ch,
+          character(1L),
+          USE.NAMES = FALSE
+        ),
+        collapse = ""
+      )
+      strip_pattern <- paste0("^[", escaped_class, "]+|[", escaped_class, "]+$")
+      transform_text_column_at(
+        value,
+        position,
+        old_name,
+        new_name,
+        "stripText",
+        strip_value,
+        library,
+        vectorized_transform = function(values) gsub(strip_pattern, "", values, perl = TRUE)
+      )
     }
 
     split_text_value <- function(value, delimiter, index) {
@@ -2826,6 +2894,26 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (start > end) "" else substr(value, start, end)
     }
 
+    pick_split_sentinel <- function(delimiter) {
+      candidates <- c("\001", "\002", "\003", "\004", "\005", "\006", "\007", "\016", "\017")
+      for (candidate in candidates) {
+        if (!grepl(candidate, delimiter, fixed = TRUE)) return(candidate)
+      }
+      NULL
+    }
+
+    split_text_parts_vectorized <- function(values, delimiter) {
+      sentinel <- pick_split_sentinel(delimiter)
+      if (is.null(sentinel)) return(NULL)
+      parts_list <- strsplit(paste0(values, sentinel), delimiter, fixed = TRUE)
+      lapply(parts_list, function(parts) {
+        last_idx <- length(parts)
+        last <- parts[[last_idx]]
+        parts[[last_idx]] <- substr(last, 1L, nchar(last, type = "chars") - 1L)
+        parts
+      })
+    }
+
     split_text_column_at <- function(value, position, old_name, delimiter, index, new_name, library = "base") {
       delimiter <- bounded_utf8(delimiter, "delimiter")
       if (identical(delimiter, "")) {
@@ -2839,6 +2927,21 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
       if (identical(new_name, old_name)) {
         abort("invalid-column-name", "splitText requires a new output column")
       }
+      part <- as.integer(index) + 1L
+      sentinel <- pick_split_sentinel(delimiter)
+      vectorized_split <- if (is.null(sentinel)) {
+        NULL
+      } else {
+        function(values) {
+          parts_list <- split_text_parts_vectorized(values, delimiter)
+          vapply(
+            parts_list,
+            function(parts) if (part <= length(parts)) parts[[part]] else NA_character_,
+            character(1L),
+            USE.NAMES = FALSE
+          )
+        }
+      }
       transform_text_column_at(
         value,
         position,
@@ -2846,7 +2949,8 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
         new_name,
         "splitText",
         function(source) split_text_value(source, delimiter, index),
-        library
+        library,
+        vectorized_transform = vectorized_split
       )
     }
 
@@ -2903,15 +3007,58 @@ openwrangler_r_frame_transforms_attach <- function(envir) {
 
       result <- structural_snapshot(value, inspected$flavor, library)
       source_values <- as.character(result[[position]])
-      distinct <- distinct_text_rows(source_values)
-      for (output_index in seq_along(new_names)) {
-        transformed <- map_distinct_text(distinct, function(row_index) {
-          if (is.na(source_values[[row_index]])) return(NA_character_)
-          source <- bounded_utf8(source_values[[row_index]], sprintf("Split text value %d", row_index))
-          output <- split_text_value(source, delimiter, output_index - 1L)
-          if (is.na(output)) return(NA_character_)
-          bounded_operation_output(output, "Split text into columns")
+      first_rows <- which(!duplicated.default(source_values))
+      distinct <- source_values[first_rows]
+      keys <- match(source_values, distinct)
+      present <- which(!is.na(distinct))
+      parts_list <- NULL
+      if (length(present) > 0L && !is.null(pick_split_sentinel(delimiter))) {
+        parts_list <- tryCatch({
+          normalized <- profile_text_values(distinct[present], first_rows[present], "Split text value")
+          split_text_parts_vectorized(normalized, delimiter)
+        }, openwrangler_r_frame_error = function(error) {
+          if (error$code %in% c("invalid-text", "text-too-large")) NULL else stop(error)
         })
+      }
+      for (output_index in seq_along(new_names)) {
+        distinct_out <- rep(NA_character_, length(distinct))
+        if (length(present) > 0L) {
+          if (!is.null(parts_list)) {
+            extracted <- vapply(
+              parts_list,
+              function(parts) if (output_index <= length(parts)) parts[[output_index]] else NA_character_,
+              character(1L),
+              USE.NAMES = FALSE
+            )
+            validated <- tryCatch({
+              keep <- which(!is.na(extracted))
+              if (length(keep) > 0L) {
+                extracted[keep] <- profile_text_values(extracted[keep], first_rows[present[keep]])
+              }
+              extracted
+            }, openwrangler_r_frame_error = function(error) {
+              if (error$code %in% c("invalid-text", "text-too-large")) NULL else stop(error)
+            })
+            if (!is.null(validated)) {
+              distinct_out[present] <- validated
+            } else {
+              distinct_out[present] <- vapply(present, function(index) {
+                source <- bounded_utf8(distinct[[index]], sprintf("Split text value %d", first_rows[[index]]))
+                output <- split_text_value(source, delimiter, output_index - 1L)
+                if (is.na(output)) return(NA_character_)
+                bounded_operation_output(output, "Split text into columns")
+              }, character(1L), USE.NAMES = FALSE)
+            }
+          } else {
+            distinct_out[present] <- vapply(present, function(index) {
+              source <- bounded_utf8(distinct[[index]], sprintf("Split text value %d", first_rows[[index]]))
+              output <- split_text_value(source, delimiter, output_index - 1L)
+              if (is.na(output)) return(NA_character_)
+              bounded_operation_output(output, "Split text into columns")
+            }, character(1L), USE.NAMES = FALSE)
+          }
+        }
+        transformed <- distinct_out[keys]
         if (!identical(library, "base")) {
           result <- library_assign(result, length(result) + 1L, list(transformed), c(names(result), new_names[[output_index]]), library)
         } else if (identical(inspected$flavor, "r.data.table")) {
