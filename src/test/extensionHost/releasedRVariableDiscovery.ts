@@ -181,6 +181,7 @@ export function createReleasedRVariableDiscovery({
       exportJsonl: false,
       exportExcel: false,
       exportFeather: false,
+      exportRds: false,
       notebookInsert: true,
       filter: true,
       sort: true,

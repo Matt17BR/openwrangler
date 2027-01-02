@@ -401,6 +401,7 @@ function exportableSnapshot(sessionId: string, label: string, revision: number):
         exportJsonl: true,
         exportExcel: true,
         exportFeather: true,
+        exportRds: true,
         notebookInsert: false
       },
       shape: { rows: 2, columns: 1 },

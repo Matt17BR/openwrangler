@@ -257,7 +257,8 @@ export function AppToolbar({
             metadata.capabilities.exportParquet ||
             metadata.capabilities.exportJsonl ||
             metadata.capabilities.exportExcel ||
-            metadata.capabilities.exportFeather) && (
+            metadata.capabilities.exportFeather ||
+            metadata.capabilities.exportRds) && (
             <button
               type="button"
               className="toolbarButton"

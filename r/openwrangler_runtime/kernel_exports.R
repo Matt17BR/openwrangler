@@ -117,11 +117,11 @@ openwrangler_r_kernel_exports <- local({
       if (
         !is.character(available) ||
           length(available) < 1L ||
-          length(available) > 5L ||
+          length(available) > 6L ||
           anyNA(available) ||
           anyDuplicated(available) ||
           !identical(available[[1L]], "csv") ||
-          any(!available %in% c("csv", "parquet", "jsonl", "xlsx", "feather"))
+          any(!available %in% c("csv", "parquet", "jsonl", "xlsx", "feather", "rds"))
       ) {
         fail("runtime_error", "The R frame contract returned invalid export capabilities")
       }
@@ -181,7 +181,8 @@ openwrangler_r_kernel_exports <- local({
         parquet = ".parquet",
         jsonl = ".jsonl",
         xlsx = ".xlsx",
-        feather = ".feather"
+        feather = ".feather",
+        rds = ".rds"
       )
       artifact_path <- file.path(export_root, paste0(export_id, artifact_extension))
       receipt <- NULL

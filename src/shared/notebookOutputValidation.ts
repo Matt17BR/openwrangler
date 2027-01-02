@@ -51,6 +51,7 @@ const CAPABILITY_OPTIONAL_KEYS = [
   "exportJsonl",
   "exportExcel",
   "exportFeather",
+  "exportRds",
   "documentInsert",
   "filter",
   "sort",
@@ -179,6 +180,7 @@ function isSavedSourceCapabilities(value: unknown): boolean {
     optional(candidate, "exportJsonl", isBoolean) &&
     optional(candidate, "exportExcel", isBoolean) &&
     optional(candidate, "exportFeather", isBoolean) &&
+    optional(candidate, "exportRds", isBoolean) &&
     optional(candidate, "documentInsert", isBoolean) &&
     optional(candidate, "filter", isBoolean) &&
     optional(candidate, "sort", isBoolean) &&

@@ -505,10 +505,11 @@ export class SessionCoordinator implements vscode.Disposable {
   ): Promise<DataExportedResponse> {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error("The dataframe that started this export is no longer open.");
-    if (session.metadata.backend === "pandas" && options.rowAxisPolicy === undefined) {
+    const rowAxisPolicy = options.format === "rds" ? undefined : options.rowAxisPolicy;
+    if (session.metadata.backend === "pandas" && rowAxisPolicy === undefined) {
       throw new Error("Pandas export requires an explicit preserve-or-omit index choice.");
     }
-    if (session.metadata.backend !== "pandas" && options.rowAxisPolicy !== undefined) {
+    if (session.metadata.backend !== "pandas" && rowAxisPolicy !== undefined) {
       throw new Error(`The ${session.metadata.backend} backend does not accept a Pandas row-axis policy.`);
     }
     const response = await this.request(

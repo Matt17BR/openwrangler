@@ -3,7 +3,7 @@ import type { CsvExportOptions, ExportOptions, ParquetCompression, RowAxisExport
 import type { ActiveSessionSnapshot } from "./sessionCoordinator";
 import { normalizedFileExtension } from "./files/fileExtensions";
 
-export type NativeExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
+export type NativeExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather" | "rds";
 
 interface ValuePick<T> extends vscode.QuickPickItem {
   readonly value: T;
@@ -27,6 +27,9 @@ export async function selectNativeExportOptions(
   }
   if (format === "jsonl" || format === "xlsx" || format === "feather") {
     return rowAxisPolicy === undefined ? { format } : { format, rowAxisPolicy };
+  }
+  if (format === "rds") {
+    return { format: "rds" };
   }
   const defaults = csvExportDefaults(snapshot);
   const hasConfirmedDefaults = hasConfirmedCsvExportDefaults(snapshot);

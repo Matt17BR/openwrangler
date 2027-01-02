@@ -61,6 +61,13 @@ async function exportSessionData(
           description: "Arrow IPC file (.feather or .ipc)",
           format: "feather" as const
         }
+      : undefined,
+    initial.metadata.capabilities.exportRds
+      ? {
+          label: "RDS",
+          description: "Native R serialized object (.rds)",
+          format: "rds" as const
+        }
       : undefined
   ].filter((choice): choice is NonNullable<typeof choice> => Boolean(choice));
   if (!choices.length) {
@@ -145,6 +152,8 @@ function formatSupported(capabilities: SourceCapabilities, format: NativeExportF
       return capabilities.exportExcel === true;
     case "feather":
       return capabilities.exportFeather === true;
+    case "rds":
+      return capabilities.exportRds === true;
   }
 }
 
@@ -163,6 +172,8 @@ function exportSaveFormat(format: NativeExportFormat): {
       return { extension: ".cleaned.xlsx", filters: { Excel: ["xlsx"] } };
     case "feather":
       return { extension: ".cleaned.feather", filters: { Feather: ["feather", "ipc"] } };
+    case "rds":
+      return { extension: ".cleaned.rds", filters: { RDS: ["rds"] } };
   }
 }
 

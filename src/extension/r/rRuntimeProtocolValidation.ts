@@ -694,14 +694,21 @@ export function validateColumnReference(value: unknown, label: string): Readonly
 }
 
 export function decodeExportFormat(value: unknown, label: string): RKernelExportFormat {
-  if (value !== "csv" && value !== "parquet" && value !== "jsonl" && value !== "xlsx" && value !== "feather") {
-    fail(`${label} must be csv, parquet, jsonl, xlsx, or feather.`);
+  if (
+    value !== "csv" &&
+    value !== "parquet" &&
+    value !== "jsonl" &&
+    value !== "xlsx" &&
+    value !== "feather" &&
+    value !== "rds"
+  ) {
+    fail(`${label} must be csv, parquet, jsonl, xlsx, feather, or rds.`);
   }
   return value;
 }
 
 export function decodeExportFormats(value: unknown, label: string): readonly RKernelExportFormat[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 5) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 6) {
     fail(`${label} must be a non-empty export-format array.`);
   }
   const formats = value.map((format, index) => decodeExportFormat(format, `${label}[${index}]`));

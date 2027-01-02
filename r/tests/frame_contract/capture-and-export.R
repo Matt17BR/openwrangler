@@ -549,7 +549,8 @@ expected_export_formats <- c(
   if (openwrangler_r_frame_contract$parquet_export_available()) "parquet",
   "jsonl",
   if (openwrangler_r_frame_contract$parquet_export_available()) "feather",
-  if (requireNamespace("writexl", quietly = TRUE)) "xlsx"
+  if (requireNamespace("writexl", quietly = TRUE)) "xlsx",
+  "rds"
 )
 assert_identical(
   openwrangler_r_frame_contract$export_formats(),
@@ -571,6 +572,22 @@ assert_identical(
   "configured CSV export changed the exact UTF-8 dialect output"
 )
 unlink(configured_csv_target)
+
+rds_target <- tempfile(fileext = ".rds")
+rds_source <- data.frame(
+  city = factor(c("Milan", "Rome")),
+  value = c(10L, 20L),
+  stringsAsFactors = FALSE
+)
+rds_details <- openwrangler_r_frame_contract$write_rds(
+  openwrangler_r_frame_contract$capture_frame(rds_source),
+  rds_target,
+  list(format = "rds")
+)
+assert_identical(rds_details$rows, 2L, "RDS export changed the row count")
+assert_identical(rds_details$columns, 2L, "RDS export changed the column count")
+assert_identical(readRDS(rds_target), rds_source, "RDS export did not round-trip identically via readRDS")
+unlink(rds_target)
 
 
 local({

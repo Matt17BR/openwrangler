@@ -68,7 +68,7 @@ describe("host-owned Python data export", () => {
           device: expect.stringMatching(/^(?:0|[1-9][0-9]*)$/u),
           inode: expect.stringMatching(/^(?:0|[1-9][0-9]*)$/u)
         });
-        expect(request.options.rowAxisPolicy).toBe("preserve");
+        expect(request.options).toMatchObject({ rowAxisPolicy: "preserve" });
         await writeFile(request.path, EXPORTED_BYTES);
         return exportedResponse(request);
       }

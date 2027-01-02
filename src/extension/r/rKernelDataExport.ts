@@ -51,7 +51,7 @@ export class RKernelDataExport {
     }
     const exportOptions = request.options;
     const format = exportOptions.format;
-    if (exportOptions.rowAxisPolicy !== undefined) {
+    if (exportOptions.format !== "rds" && exportOptions.rowAxisPolicy !== undefined) {
       return errorResponse(
         "invalid_request",
         "R export does not accept a Pandas row-axis policy.",
@@ -80,7 +80,9 @@ export class RKernelDataExport {
             ? session.exportJsonl
             : format === "xlsx"
               ? session.exportExcel
-              : session.exportFeather;
+              : format === "feather"
+                ? session.exportFeather
+                : session.exportRds;
     if (!supportsFormat || !writer) {
       const message =
         format === "parquet"
