@@ -1042,6 +1042,7 @@
         "exportJsonl": { "type": "boolean" },
         "exportExcel": { "type": "boolean" },
         "exportFeather": { "type": "boolean" },
+        "exportRds": { "type": "boolean" },
         "notebookInsert": { "type": "boolean" },
         "documentInsert": { "type": "boolean" },
         "filter": { "type": "boolean" },
@@ -4482,6 +4483,15 @@
         "rowAxisPolicy": { "$ref": "#/definitions/RowAxisExportPolicy" }
       }
     },
+    "RdsExportOptions": {
+      "description": "Native R serialized object export choices for .rds files.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format"],
+      "properties": {
+        "format": { "const": "rds" }
+      }
+    },
     "ExportOptions": {
       "description": "One format-discriminated export serialization contract.",
       "oneOf": [
@@ -4489,7 +4499,8 @@
         { "$ref": "#/definitions/ParquetExportOptions" },
         { "$ref": "#/definitions/JsonlExportOptions" },
         { "$ref": "#/definitions/ExcelExportOptions" },
-        { "$ref": "#/definitions/FeatherExportOptions" }
+        { "$ref": "#/definitions/FeatherExportOptions" },
+        { "$ref": "#/definitions/RdsExportOptions" }
       ]
     },
     "ExportDataRequest": {
@@ -4842,7 +4853,7 @@
         "kind": { "const": "dataExported" },
         "revision": { "type": "integer", "minimum": 0 },
         "path": { "type": "string" },
-        "format": { "type": "string", "enum": ["csv", "parquet", "jsonl", "xlsx", "feather"] },
+        "format": { "type": "string", "enum": ["csv", "parquet", "jsonl", "xlsx", "feather", "rds"] },
         "shape": { "$ref": "#/definitions/DataShape" }
       }
     },
@@ -5170,7 +5181,7 @@
     },
     "RExportFormat": {
       "type": "string",
-      "enum": ["csv", "parquet", "jsonl", "xlsx", "feather"]
+      "enum": ["csv", "parquet", "jsonl", "xlsx", "feather", "rds"]
     },
     "RDiagnosticCode": {
       "type": "string",
@@ -5982,7 +5993,7 @@
             "$ref": "#/definitions/RExportFormat"
           },
           "minItems": 1,
-          "maxItems": 5
+          "maxItems": 6
         },
         "library": {
           "$ref": "#/definitions/RLibrary"

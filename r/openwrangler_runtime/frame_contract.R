@@ -3152,6 +3152,7 @@ openwrangler_r_frame_contract <- local({
     write_jsonl = write_jsonl,
     write_xlsx = write_xlsx,
     write_feather = write_feather,
+    write_rds = write_rds,
     capture_metrics = capture_metrics,
     materialize_page = materialize_page,
     materialize_view_page = materialize_view_page,

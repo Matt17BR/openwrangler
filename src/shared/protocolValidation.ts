@@ -316,6 +316,9 @@ export function isExportOptions(value: unknown): value is ExportOptions {
     const candidate = exactRecord(value, ["format"], ["rowAxisPolicy"]);
     return candidate !== undefined && optional(candidate, "rowAxisPolicy", isRowAxisExportPolicy);
   }
+  if (value.format === "rds") {
+    return exactRecord(value, ["format"]) !== undefined;
+  }
   return false;
 }
 
@@ -868,7 +871,7 @@ function isDataExportedResponse(candidate: UnknownRecord): boolean {
   return (
     isNonNegativeInteger(candidate.revision) &&
     isString(candidate.path) &&
-    isOneOf(candidate.format, ["csv", "parquet", "jsonl", "xlsx", "feather"]) &&
+    isOneOf(candidate.format, ["csv", "parquet", "jsonl", "xlsx", "feather", "rds"]) &&
     isDataShape(candidate.shape)
   );
 }
@@ -968,6 +971,7 @@ function isSessionMetadata(value: unknown): value is SessionMetadata {
         candidate.capabilities.exportJsonl !== true &&
         candidate.capabilities.exportExcel !== true &&
         candidate.capabilities.exportFeather !== true &&
+        candidate.capabilities.exportRds !== true &&
         (candidate.capabilities.supportedOperations === undefined ||
           (Array.isArray(candidate.capabilities.supportedOperations) &&
             candidate.capabilities.supportedOperations.length === 0)) &&
@@ -1280,6 +1284,7 @@ function isSourceCapabilities(value: unknown): boolean {
       "exportJsonl",
       "exportExcel",
       "exportFeather",
+      "exportRds",
       "documentInsert",
       "filter",
       "sort",
@@ -1301,6 +1306,7 @@ function isSourceCapabilities(value: unknown): boolean {
     optional(candidate, "exportJsonl", isBoolean) &&
     optional(candidate, "exportExcel", isBoolean) &&
     optional(candidate, "exportFeather", isBoolean) &&
+    optional(candidate, "exportRds", isBoolean) &&
     isBoolean(candidate.notebookInsert) &&
     optional(candidate, "documentInsert", isBoolean) &&
     optional(candidate, "filter", isBoolean) &&

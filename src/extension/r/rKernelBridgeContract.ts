@@ -42,6 +42,7 @@ const R_BASE_CAPABILITIES = Object.freeze({
   exportJsonl: false,
   exportExcel: false,
   exportFeather: false,
+  exportRds: false,
   filter: true,
   sort: true,
   profile: true,
@@ -70,6 +71,7 @@ export interface RBridgeSession {
   readonly exportJsonl: boolean;
   readonly exportExcel: boolean;
   readonly exportFeather: boolean;
+  readonly exportRds: boolean;
   readonly sourceRowNames: RFramePageContract["frameSemantics"]["rowNames"];
   rowNames: RFramePageContract["frameSemantics"]["rowNames"];
   mode: SessionMode;
@@ -191,6 +193,7 @@ export function sessionFromContract(
     exportJsonl: exportFormats.includes("jsonl"),
     exportExcel: exportFormats.includes("xlsx"),
     exportFeather: exportFormats.includes("feather"),
+    exportRds: exportFormats.includes("rds"),
     committedSchema: schema,
     committedRSchema: contract.schema,
     committedRows: contract.page.totalRows,
@@ -235,7 +238,8 @@ export function metadataFor(session: RBridgeSession, filteredRows: number = sess
       session.mode === "editing" && session.exportParquet,
       session.mode === "editing" && session.exportJsonl,
       session.mode === "editing" && session.exportExcel,
-      session.mode === "editing" && session.exportFeather
+      session.mode === "editing" && session.exportFeather,
+      session.mode === "editing" && session.exportRds
     ),
     shape: { rows: session.rows, columns: session.schema.length },
     filteredShape: { rows: filteredRows, columns: session.schema.length },
@@ -257,7 +261,8 @@ export function rCapabilitiesForSource(
   exportParquet: boolean,
   exportJsonl = false,
   exportExcel = false,
-  exportFeather = false
+  exportFeather = false,
+  exportRds = false
 ): SourceCapabilities {
   const readOnly = isSQLiteTableSource(source);
   return {
@@ -269,6 +274,7 @@ export function rCapabilitiesForSource(
     exportJsonl: !readOnly && exportJsonl,
     exportExcel: !readOnly && exportExcel,
     exportFeather: !readOnly && exportFeather,
+    exportRds: !readOnly && exportRds,
     notebookInsert: source.kind === "notebookVariable",
     ...(source.kind === "documentVariable" ? { documentInsert: true } : {})
   };

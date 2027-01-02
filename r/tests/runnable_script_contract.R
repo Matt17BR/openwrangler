@@ -212,6 +212,12 @@ run_runnable_and_compare <- function(
         as.data.frame(readxl::read_excel(live)),
         paste(label, "Excel output differs from live export")
       )
+    } else if (identical(extension, "rds")) {
+      assert_identical(
+        readRDS(scripted),
+        readRDS(live),
+        paste(label, "RDS output differs from live export")
+      )
     }
   }
   assert_identical(
@@ -276,7 +282,7 @@ for (index in seq_along(libraries)) {
   revision <- apply_r_steps(send, session_id, 0L, steps, page)
   code <- generate_r_runnable(send, session_id, revision, paste("basic", library_name))
   assert_runnable_r_code(code, basic_source, paste("basic", library_name))
-  output_formats <- c("csv", "parquet", "jsonl", "feather", "ipc")
+  output_formats <- c("csv", "parquet", "jsonl", "feather", "ipc", "rds")
   if (requireNamespace("writexl", quietly = TRUE) && requireNamespace("readxl", quietly = TRUE)) {
     output_formats <- c(output_formats, "xlsx")
   }
@@ -590,7 +596,7 @@ assert_true(one_arg$status != 0L, "Runnable script accepted one CLI argument")
 
 bad_extension <- run_rscript(cli_script, c(cli_source, file.path(cli_output_dir, "result.txt")))
 assert_true(bad_extension$status != 0L, "Runnable script accepted an unsupported output extension")
-assert_true(grepl("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, or .ipc", bad_extension$output, fixed = TRUE),
+assert_true(grepl("output_path must end in .csv, .parquet, .jsonl, .xlsx, .feather, .ipc, or .rds", bad_extension$output, fixed = TRUE),
   "Runnable script did not reject unsupported output extensions")
 assert_true(!file.exists(file.path(cli_output_dir, "result.txt")), "Rejected extension created an output file")
 

@@ -803,6 +803,7 @@ export function createReleasedRDocumentJourney({
           exportJsonl: true,
           exportExcel: false,
           exportFeather: true,
+          exportRds: true,
           filter: true,
           sort: true,
           profile: true,

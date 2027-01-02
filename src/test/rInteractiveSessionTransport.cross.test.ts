@@ -312,7 +312,7 @@ cat("exact-literals:ok")
         requestedSessionId: sessionId,
         timeoutMs: 10_000
       });
-      expect(opened.exportFormats).toEqual(["csv", "parquet", "jsonl", "feather"]);
+      expect(opened.exportFormats).toEqual(["csv", "parquet", "jsonl", "feather", "rds"]);
       const preview = await transport.previewStep(
         sessionId,
         0,

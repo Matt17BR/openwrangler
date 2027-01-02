@@ -14,11 +14,12 @@ openwrangler_r_frame_export_attach <- function(envir) {
       formats <- c(formats, "jsonl")
       if (parquet_export_available()) formats <- c(formats, "feather")
       if (excel_export_available()) formats <- c(formats, "xlsx")
+      formats <- c(formats, "rds")
       unname(formats)
     }
 
     normalize_export_options <- function(options, format = NULL) {
-      supported <- c("csv", "parquet", "jsonl", "xlsx", "feather")
+      supported <- c("csv", "parquet", "jsonl", "xlsx", "feather", "rds")
       if (is.null(format)) {
         if (
           !is.list(options) ||
@@ -30,7 +31,7 @@ openwrangler_r_frame_export_attach <- function(envir) {
             is.na(options$format) ||
             !options$format %in% supported
         ) {
-          abort("invalid-export-options", "export options must identify CSV, Parquet, JSON Lines, Excel, or Feather")
+          abort("invalid-export-options", "export options must identify CSV, Parquet, JSON Lines, Excel, Feather, or RDS")
         }
         format <- options$format
       }
@@ -70,7 +71,7 @@ openwrangler_r_frame_export_attach <- function(envir) {
         }
         return(list(format = "parquet", compression = compression))
       }
-      if (format %in% c("jsonl", "xlsx", "feather")) return(list(format = format))
+      if (format %in% c("jsonl", "xlsx", "feather", "rds")) return(list(format = format))
 
       for (field in c("delimiter", "quoteChar", "encoding")) {
         if (!is.character(options[[field]]) || length(options[[field]]) != 1L || is.na(options[[field]])) {
@@ -623,6 +624,48 @@ openwrangler_r_frame_export_attach <- function(envir) {
       close(connection)
       if (!identical(prefix, charToRaw("ARROW1"))) {
         abort("export-target-changed", "the private R Feather artifact has invalid file markers")
+      }
+      completed <- TRUE
+      list(
+        rows = capture$descriptor$shape$rows,
+        columns = capture$descriptor$shape$columns,
+        bytes = as.double(details$size[[1L]])
+      )
+    }
+
+    write_rds <- function(capture, target_path, options = list(format = "rds")) {
+      options <- normalize_export_options(options, "rds")
+      target_path <- validate_export_target(target_path)
+      frame <- read_capture_frame(capture, validated = TRUE)
+      completed <- FALSE
+      on.exit({
+        if (!completed && file.exists(target_path)) try(unlink(target_path, force = TRUE), silent = TRUE)
+      }, add = TRUE)
+      tryCatch(
+        {
+          base::saveRDS(frame, file = target_path, compress = TRUE)
+        },
+        openwrangler_r_frame_error = function(error) stop(error),
+        error = function(error) {
+          abort("export-write-failed", "the R dataframe could not be written as RDS")
+        }
+      )
+      invisible(read_capture_frame(capture, validated = TRUE))
+      details <- file.info(target_path)
+      if (
+        nrow(details) != 1L ||
+          is.na(details$size[[1L]]) ||
+          !is.finite(details$size[[1L]]) ||
+          details$size[[1L]] < 4L ||
+          isTRUE(details$isdir[[1L]])
+      ) {
+        abort("export-target-changed", "the private R RDS artifact could not be verified")
+      }
+      connection <- file(target_path, open = "rb")
+      prefix <- readBin(connection, what = "raw", n = 2L)
+      close(connection)
+      if (!identical(prefix, as.raw(c(0x1fL, 0x8bL)))) {
+        abort("export-target-changed", "the private R RDS artifact has invalid file markers")
       }
       completed <- TRUE
       list(

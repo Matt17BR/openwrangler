@@ -336,7 +336,10 @@ ${namedRows.code}
       expectExportFormats: true
     });
     expect(opened).toMatchObject({ kind: "page", sessionId, page: { shape: { rows: 3, columns: 2 } } });
-    expect(opened).toMatchObject({ library: "base" as const, exportFormats: ["csv", "parquet", "jsonl", "feather"] });
+    expect(opened).toMatchObject({
+      library: "base" as const,
+      exportFormats: ["csv", "parquet", "jsonl", "feather", "rds"]
+    });
     expect(paged).toMatchObject({ kind: "page", sessionId, page: { shape: { rows: 3, columns: 2 } } });
     if (paged.kind !== "page") throw new Error("Expected a page response.");
     expect(paged.page.page.rows.map((row) => row.rowNumber)).toEqual([0, 1, 2]);
@@ -482,7 +485,7 @@ ${closeSession.code}
     expect(opened).toMatchObject({
       library: "base" as const,
       kind: "page",
-      exportFormats: ["csv", "parquet", "jsonl", "feather"]
+      exportFormats: ["csv", "parquet", "jsonl", "feather", "rds"]
     });
     expect(exported).toMatchObject({ kind: "dataExported", format: "parquet", rows: 2, columns: 2 });
     expect(chunk).toMatchObject({ kind: "dataExportChunk", offset: 0 });

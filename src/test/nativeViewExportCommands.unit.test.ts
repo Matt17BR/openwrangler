@@ -151,6 +151,13 @@ describe("native export commands", () => {
       label: "Feather",
       description: "Arrow IPC file (.feather or .ipc)",
       filters: { Feather: ["feather", "ipc"] }
+    },
+    {
+      format: "rds",
+      extension: "rds",
+      label: "RDS",
+      description: "Native R serialized object (.rds)",
+      filters: { RDS: ["rds"] }
     }
   ])(
     "offers and exports $label cleaned data with matching Save filters",
@@ -174,7 +181,8 @@ describe("native export commands", () => {
         ["parquet", "Parquet"],
         ["jsonl", "JSON Lines"],
         ["xlsx", "Excel Workbook"],
-        ["feather", "Feather"]
+        ["feather", "Feather"],
+        ["rds", "RDS"]
       ]);
       expect(choices.find((item) => item.format === format)).toMatchObject({ label, description });
       expect(nativeMocks.showSaveDialog).toHaveBeenCalledWith({

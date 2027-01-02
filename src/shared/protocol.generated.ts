@@ -811,7 +811,12 @@ export type SqlQueryTransformStep = TransformStepTemplate & {
  * One format-discriminated export serialization contract.
  */
 export type ExportOptions =
-  CsvExportOptions | ParquetExportOptions | JsonlExportOptions | ExcelExportOptions | FeatherExportOptions;
+  | CsvExportOptions
+  | ParquetExportOptions
+  | JsonlExportOptions
+  | ExcelExportOptions
+  | FeatherExportOptions
+  | RdsExportOptions;
 /**
  * Explicit Pandas export treatment for the dataframe index.
  */
@@ -935,7 +940,7 @@ export type RRuntimeResponse =
   | RDataExportChunkResponse
   | RDataExportClosedResponse
   | RErrorResponse;
-export type RExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
+export type RExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather" | "rds";
 export type RDiagnosticCode =
   | "duplicate_session"
   | "invalid_request"
@@ -2535,6 +2540,12 @@ export interface FeatherExportOptions {
   format: "feather";
   rowAxisPolicy?: RowAxisExportPolicy;
 }
+/**
+ * Native R serialized object export choices for .rds files.
+ */
+export interface RdsExportOptions {
+  format: "rds";
+}
 export interface ExportTargetIdentity {
   device: string;
   inode: string;
@@ -2577,6 +2588,7 @@ export interface SourceCapabilities {
   exportJsonl?: boolean;
   exportExcel?: boolean;
   exportFeather?: boolean;
+  exportRds?: boolean;
   notebookInsert: boolean;
   documentInsert?: boolean;
   filter?: boolean;
@@ -3101,7 +3113,7 @@ export interface DataExportedResponse {
   kind: "dataExported";
   revision: number;
   path: string;
-  format: "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
+  format: "csv" | "parquet" | "jsonl" | "xlsx" | "feather" | "rds";
   shape: DataShape;
 }
 export interface DataShape {
@@ -3415,14 +3427,15 @@ export interface RPageResponse {
   page: RPageContract;
   /**
    * @minItems 1
-   * @maxItems 5
+   * @maxItems 6
    */
   exportFormats?:
     | [RExportFormat]
     | [RExportFormat, RExportFormat]
     | [RExportFormat, RExportFormat, RExportFormat]
     | [RExportFormat, RExportFormat, RExportFormat, RExportFormat]
-    | [RExportFormat, RExportFormat, RExportFormat, RExportFormat, RExportFormat];
+    | [RExportFormat, RExportFormat, RExportFormat, RExportFormat, RExportFormat]
+    | [RExportFormat, RExportFormat, RExportFormat, RExportFormat, RExportFormat, RExportFormat];
   library?: RLibrary;
 }
 /**
