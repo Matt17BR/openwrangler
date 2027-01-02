@@ -31,9 +31,7 @@ export interface PersistedViewingState extends GridViewState {
 
 export const MIN_COLUMN_WIDTH = 80;
 export const MAX_COLUMN_WIDTH = 640;
-export const MAX_GRID_COLUMN_WIDTHS = 2_048;
 export const MAX_GRID_COLUMN_ID_CODE_UNITS = 65_536;
-export const MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS = 1_048_576;
 const MAX_WEBVIEW_VIEW_ID_CODE_UNITS = 256;
 
 export function isBoundedViewId(value: unknown): value is string {
@@ -111,45 +109,30 @@ export function setGridColumnWidth(
 ): ReadonlyMap<string, number> {
   if (!isBoundedColumnId(columnId) || !isColumnWidth(width)) return current;
   const next = new Map(current);
-  if (!next.has(columnId) && next.size >= MAX_GRID_COLUMN_WIDTHS) {
-    const oldestColumnId = next.keys().next().value as string | undefined;
-    if (oldestColumnId !== undefined) next.delete(oldestColumnId);
-  }
   next.delete(columnId);
   next.set(columnId, width);
   return next;
 }
 
 function encodeColumnWidths(columnWidths: ReadonlyMap<string, number>): Array<[string, number]> | undefined {
-  if (columnWidths.size > MAX_GRID_COLUMN_WIDTHS) return undefined;
   const encoded: Array<[string, number]> = [];
-  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
   for (const [columnId, width] of columnWidths) {
-    if (!isBoundedColumnId(columnId) || columnId.length > remainingIdCodeUnits || !isColumnWidth(width)) {
+    if (!isBoundedColumnId(columnId) || !isColumnWidth(width)) {
       return undefined;
     }
-    remainingIdCodeUnits -= columnId.length;
     encoded.push([columnId, width]);
   }
   return encoded;
 }
 
 function decodeColumnWidths(value: unknown[]): ReadonlyMap<string, number> | undefined {
-  if (value.length > MAX_GRID_COLUMN_WIDTHS) return undefined;
   const decoded = new Map<string, number>();
-  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
   for (const entry of value) {
     if (!Array.isArray(entry) || entry.length !== 2) return undefined;
     const [columnId, width] = entry;
-    if (
-      !isBoundedColumnId(columnId) ||
-      columnId.length > remainingIdCodeUnits ||
-      !isColumnWidth(width) ||
-      decoded.has(columnId)
-    ) {
+    if (!isBoundedColumnId(columnId) || !isColumnWidth(width) || decoded.has(columnId)) {
       return undefined;
     }
-    remainingIdCodeUnits -= columnId.length;
     decoded.set(columnId, width);
   }
   return decoded;
@@ -157,17 +140,15 @@ function decodeColumnWidths(value: unknown[]): ReadonlyMap<string, number> | und
 
 function encodeColumnIds(columnIds: readonly string[] | undefined): string[] | undefined | null {
   if (columnIds === undefined) return undefined;
-  if (!Array.isArray(columnIds) || columnIds.length > MAX_GRID_COLUMN_WIDTHS) return null;
+  if (!Array.isArray(columnIds)) return null;
   if (columnIds.length === 0) return undefined;
   const encoded: string[] = [];
   const seen = new Set<string>();
-  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
   for (const columnId of columnIds) {
-    if (!isBoundedColumnId(columnId) || seen.has(columnId) || columnId.length > remainingIdCodeUnits) {
+    if (!isBoundedColumnId(columnId) || seen.has(columnId)) {
       return null;
     }
     seen.add(columnId);
-    remainingIdCodeUnits -= columnId.length;
     encoded.push(columnId);
   }
   return encoded;
@@ -175,17 +156,15 @@ function encodeColumnIds(columnIds: readonly string[] | undefined): string[] | u
 
 function decodeColumnIds(value: unknown): string[] | undefined | null {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > MAX_GRID_COLUMN_WIDTHS) return null;
+  if (!Array.isArray(value)) return null;
   if (value.length === 0) return undefined;
   const decoded: string[] = [];
   const seen = new Set<string>();
-  let remainingIdCodeUnits = MAX_GRID_COLUMN_WIDTH_ID_CODE_UNITS;
   for (const columnId of value) {
-    if (!isBoundedColumnId(columnId) || seen.has(columnId) || columnId.length > remainingIdCodeUnits) {
+    if (!isBoundedColumnId(columnId) || seen.has(columnId)) {
       return null;
     }
     seen.add(columnId);
-    remainingIdCodeUnits -= columnId.length;
     decoded.push(columnId);
   }
   return decoded;

@@ -113,7 +113,7 @@ describe("renderer presentation lifecycle", () => {
       expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(0);
 
       act(() => result.current.clearSynchronization());
-      act(() => vi.advanceTimersByTime(250));
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
       expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(1);
     } finally {
       unmount();
@@ -146,7 +146,7 @@ describe("renderer presentation lifecycle", () => {
     ]);
   });
 
-  it("bounds snapshot recovery to each visible period", () => {
+  it("requests a snapshot once when the document becomes visible without blind timer polling", () => {
     const visibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
     vi.useFakeTimers();
     try {
@@ -159,12 +159,14 @@ describe("renderer presentation lifecycle", () => {
 
       Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
       act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(1);
+
       act(() => vi.advanceTimersByTime(30_000));
-      expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(6);
+      expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(1);
 
       unmount();
-      act(() => vi.advanceTimersByTime(30_000));
-      expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(6);
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(messagesOfKind("requestSessionSnapshot")).toHaveLength(1);
     } finally {
       if (visibility) Object.defineProperty(document, "visibilityState", visibility);
       vi.useRealTimers();

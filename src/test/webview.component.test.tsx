@@ -4569,66 +4569,46 @@ describe("App file import options", () => {
     }
   });
 
-  it("keeps bounded recovery pulls alive until the matching final marker commits", () => {
-    vi.useFakeTimers();
-    try {
-      render(<App />);
-      webviewPostMessage.mockClear();
-      dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
+  it("requests a snapshot on visibility recovery until the matching final marker commits", () => {
+    render(<App />);
+    webviewPostMessage.mockClear();
+    dispatchAppMessage({ kind: "sessionOpened", metadata, page, summaries: [] });
 
-      act(() => vi.advanceTimersByTime(250));
-      expect(
-        webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
-      ).toHaveLength(1);
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(
+      webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
+    ).toHaveLength(1);
 
-      dispatchAppMessage({
-        kind: "rendererSynchronization",
-        syncId: "W".repeat(32),
-        sessionId: metadata.sessionId,
-        revision: metadata.revision + 1,
-        layoutTransitionPending: false
-      });
-      act(() => vi.advanceTimersByTime(500));
-      expect(
-        webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
-      ).toHaveLength(2);
+    dispatchAppMessage({
+      kind: "rendererSynchronization",
+      syncId: "W".repeat(32),
+      sessionId: metadata.sessionId,
+      revision: metadata.revision + 1,
+      layoutTransitionPending: false
+    });
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(
+      webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
+    ).toHaveLength(2);
 
-      dispatchAppMessage({
-        kind: "rendererSynchronization",
-        syncId: "N".repeat(32),
-        sessionId: null,
-        revision: null,
-        layoutTransitionPending: false
-      });
-      act(() => vi.advanceTimersByTime(1_000));
-      expect(
-        webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
-      ).toHaveLength(3);
+    dispatchAppMessage({
+      kind: "rendererSynchronization",
+      syncId: "S".repeat(32),
+      sessionId: metadata.sessionId,
+      revision: metadata.revision,
+      layoutTransitionPending: false
+    });
+    expect(webviewPostMessage).toHaveBeenCalledWith({
+      kind: "rendererSynchronized",
+      syncId: "S".repeat(32),
+      sessionId: metadata.sessionId,
+      revision: metadata.revision
+    });
 
-      dispatchAppMessage({
-        kind: "rendererSynchronization",
-        syncId: "S".repeat(32),
-        sessionId: metadata.sessionId,
-        revision: metadata.revision,
-        layoutTransitionPending: false
-      });
-      expect(webviewPostMessage).toHaveBeenCalledWith({
-        kind: "rendererSynchronized",
-        syncId: "S".repeat(32),
-        sessionId: metadata.sessionId,
-        revision: metadata.revision
-      });
-      const recoveryPullCount = webviewPostMessage.mock.calls.filter(
-        ([message]) => message?.kind === "requestSessionSnapshot"
-      ).length;
-
-      act(() => vi.advanceTimersByTime(30_000));
-      expect(
-        webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
-      ).toHaveLength(recoveryPullCount);
-    } finally {
-      vi.useRealTimers();
-    }
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(
+      webviewPostMessage.mock.calls.filter(([message]) => message?.kind === "requestSessionSnapshot")
+    ).toHaveLength(2);
   });
 
   it("shows the action for file sessions but not notebook sessions", async () => {
