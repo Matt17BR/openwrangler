@@ -554,9 +554,12 @@ async function fixture(managed = true) {
   const child = {
     stdin: new Writable({
       write(chunk: Buffer, _encoding, done) {
-        const text = chunk.toString("utf8");
-        if (!text.endsWith("\x1e")) throw new Error("R process request was not record-terminated.");
-        const encoded = JSON.parse(text.slice(0, -1)) as {
+        if (chunk.byteLength < 4) throw new Error("R process request frame was missing its 4-byte length header.");
+        const payloadLength = chunk.readUInt32BE(0);
+        if (chunk.byteLength !== 4 + payloadLength) {
+          throw new Error("R process request frame length did not match its header.");
+        }
+        const encoded = JSON.parse(chunk.subarray(4).toString("utf8")) as {
           protocolVersion: number;
           requestId: string;
           request: { kind: string; [key: string]: unknown };

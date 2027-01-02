@@ -2827,6 +2827,7 @@ openwrangler_r_frame_contract <- local({
       cache$capture <- NULL
       cache$key <- NULL
       cache$rows <- integer()
+      cache$unsortedRows <- NULL
       cache$sorts <- NULL
     }
     invisible(NULL)

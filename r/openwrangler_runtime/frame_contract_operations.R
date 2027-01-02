@@ -1262,8 +1262,12 @@ openwrangler_r_frame_contract_operations_attach <- function(envir) {
     if (unfiltered) {
       row_positions <- NULL
     } else if (cached) {
-      row_positions <- filter_cache$rows
-      if (length(filter_cache$sorts) != 0L) row_positions <- sort.int(row_positions, method = "radix")
+      if (!is.null(filter_cache$unsortedRows)) {
+        row_positions <- filter_cache$unsortedRows
+      } else {
+        row_positions <- filter_cache$rows
+        if (length(filter_cache$sorts) != 0L) row_positions <- sort.int(row_positions, method = "radix")
+      }
     } else {
       clear_file_filter_cache(filter_cache)
       row_positions <- filter_row_positions(frame, capture$descriptor, resolved)
@@ -1273,6 +1277,7 @@ openwrangler_r_frame_contract_operations_attach <- function(envir) {
           filter_cache$capture <- capture
           filter_cache$key <- filter_key
           filter_cache$rows <- row_positions
+          filter_cache$unsortedRows <- row_positions
         }
       }
     }
@@ -1284,6 +1289,7 @@ openwrangler_r_frame_contract_operations_attach <- function(envir) {
       row_positions <- cached_sorted_row_positions(capture, frame, resolved$sorts)
     } else {
       clear_sort_cache(capture$sortCache)
+      unsorted_positions <- row_positions
       row_positions <- build_sorted_row_positions(
         capture,
         referenced_sort_columns(frame, resolved$sorts),
@@ -1299,6 +1305,7 @@ openwrangler_r_frame_contract_operations_attach <- function(envir) {
             filter_cache$capture <- capture
             filter_cache$key <- filter_key
             filter_cache$rows <- row_positions
+            filter_cache$unsortedRows <- NULL
             filter_cache$sorts <- resolved$sorts
           }
         } else if (
@@ -1306,6 +1313,11 @@ openwrangler_r_frame_contract_operations_attach <- function(envir) {
             cache_bytes <= maximum_file_filter_cache_bytes
         ) {
           filter_cache$rows <- row_positions
+          filter_cache$unsortedRows <- if (cache_bytes + as.double(length(unsorted_positions)) * 4 <= maximum_file_filter_cache_bytes) {
+            unsorted_positions
+          } else {
+            NULL
+          }
           filter_cache$sorts <- resolved$sorts
         }
       }

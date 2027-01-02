@@ -476,6 +476,8 @@ openwrangler_r_kernel_wire_attach <- function(envir) {
     paste0("{", paste0(paste0("\"", keys, "\":", fragments), collapse = ","), "}")
   }
 
+  preflight_cache <- new.env(parent = emptyenv())
+
   encode_response <- function(response) {
     response_bytes <- 0
     spend <- function(bytes) {
@@ -488,7 +490,7 @@ openwrangler_r_kernel_wire_attach <- function(envir) {
     if (nchar(encoded, type = "bytes") > maximum_response_bytes) {
       abort("runtime_error", "The R kernel response is too large")
     }
-    if (any(as.integer(charToRaw(encoded)) > 127L)) {
+    if (any(charToRaw(encoded) > as.raw(0x7f))) {
       abort("runtime_error", "The R kernel response could not be encoded as ASCII JSON")
     }
     encoded
@@ -498,84 +500,46 @@ openwrangler_r_kernel_wire_attach <- function(envir) {
     list(protocolVersion = protocol_version, requestId = request_id, response = response)
   }
 
+  clear_preflight_cache <- function() {
+    preflight_cache$request_id <- NULL
+    preflight_cache$response <- NULL
+    preflight_cache$encoded <- NULL
+    invisible(NULL)
+  }
+
+  consume_preflight_encoded <- function(request_id, response) {
+    if (
+      !is.null(preflight_cache$encoded) &&
+        identical(preflight_cache$request_id, request_id) &&
+        identical(preflight_cache$response, response)
+    ) {
+      encoded <- preflight_cache$encoded
+      clear_preflight_cache()
+      return(encoded)
+    }
+    clear_preflight_cache()
+    NULL
+  }
+
   preflight_response <- function(request_id, response) {
-    encode_response(wrap_wire_response(request_id, response))
+    clear_preflight_cache()
+    encoded <- encode_response(wrap_wire_response(request_id, response))
+    preflight_cache$request_id <- request_id
+    preflight_cache$response <- response
+    preflight_cache$encoded <- encoded
     invisible(NULL)
   }
 
   reject_json_nul_escape <- function(payload) {
-    bytes <- as.integer(charToRaw(enc2utf8(payload)))
-    if (length(bytes) < 6L) return(invisible(NULL))
-    candidates <- which(bytes %in% c(85L, 117L))
-    candidates <- candidates[candidates > 1L & candidates + 4L <= length(bytes)]
-    candidates <- candidates[bytes[candidates - 1L] == 92L]
-    for (position in candidates) {
-      if (!all(bytes[seq.int(position + 1L, position + 4L)] == 48L)) next
-      slash_count <- 0L
-      cursor <- position - 1L
-      while (cursor >= 1L && bytes[[cursor]] == 92L) {
-        slash_count <- slash_count + 1L
-        cursor <- cursor - 1L
-      }
-      if (slash_count %% 2L == 1L) {
-        abort("invalid_request", "R runtime requests cannot contain U+0000 text", TRUE)
-      }
+    if (grepl("(?<!\\\\)(?:\\\\\\\\)*\\\\[uU]0000", payload, perl = TRUE)) {
+      abort("invalid_request", "R runtime requests cannot contain U+0000 text", TRUE)
     }
     invisible(NULL)
   }
 
   json_has_negative_zero_number <- function(payload) {
-    bytes <- as.integer(charToRaw(enc2utf8(payload)))
-    count <- length(bytes)
-    in_string <- FALSE
-    escaped <- FALSE
-    position <- 1L
-    while (position <= count) {
-      byte <- bytes[[position]]
-      if (in_string) {
-        if (escaped) {
-          escaped <- FALSE
-        } else if (byte == 92L) {
-          escaped <- TRUE
-        } else if (byte == 34L) {
-          in_string <- FALSE
-        }
-        position <- position + 1L
-        next
-      }
-      if (byte == 34L) {
-        in_string <- TRUE
-        position <- position + 1L
-        next
-      }
-      if (
-        byte != 45L || position == count || bytes[[position + 1L]] != 48L ||
-          (position > 1L && bytes[[position - 1L]] %in% c(69L, 101L))
-      ) {
-        position <- position + 1L
-        next
-      }
-
-      cursor <- position + 2L
-      all_zero <- TRUE
-      if (cursor <= count && bytes[[cursor]] == 46L) {
-        cursor <- cursor + 1L
-        while (cursor <= count && bytes[[cursor]] >= 48L && bytes[[cursor]] <= 57L) {
-          if (bytes[[cursor]] != 48L) all_zero <- FALSE
-          cursor <- cursor + 1L
-        }
-      }
-      if (cursor <= count && bytes[[cursor]] %in% c(69L, 101L)) {
-        cursor <- cursor + 1L
-        if (cursor <= count && bytes[[cursor]] %in% c(43L, 45L)) cursor <- cursor + 1L
-        while (cursor <= count && bytes[[cursor]] >= 48L && bytes[[cursor]] <= 57L) {
-          cursor <- cursor + 1L
-        }
-      }
-      if (all_zero) return(TRUE)
-      position <- cursor
-    }
-    FALSE
+    stripped <- gsub("\"(?:[^\"\\\\]|\\\\.)*\"", "\"\"", payload, perl = TRUE)
+    grepl("(?<![0-9A-Za-z_eE])-0(?:\\.0+)?(?:[eE][+-]?[0-9]+)?(?![0-9.])", stripped, perl = TRUE)
   }
 
   plan_response <- function(session_id, action, session, page, frame_contract) {
