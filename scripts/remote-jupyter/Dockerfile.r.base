@@ -1,6 +1,4 @@
-FROM rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
-
-ARG UBUNTU_SNAPSHOT=20260311T000000Z
+FROM rocker/r-ver:4.6.2@sha256:110cf95959f349835d9885b80772332a2bae4512c19afce99828d4a194ebe84c
 
 ENV PATH=/opt/openwrangler/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -8,11 +6,8 @@ ENV PATH=/opt/openwrangler/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN find /etc/apt -maxdepth 2 -type f \( -name sources.list -o -name '*.sources' \) \
-      -exec sed -i "s|http://archive.ubuntu.com/ubuntu|https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}|g; s|http://security.ubuntu.com/ubuntu|https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}|g" {} + \
-    && apt-get -o Acquire::Check-Valid-Until=false update \
+RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends \
-      build-essential \
       libcurl4-openssl-dev \
       libssl-dev \
       libxml2-dev \

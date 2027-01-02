@@ -949,7 +949,6 @@ async function buildOwnedImage(docker, image, { buildArguments = [], buildContex
       [
         "build",
         "--quiet",
-        "--no-cache",
         "--pull=false",
         ...buildArguments.flatMap((argument) => ["--build-arg", argument]),
         "--file",

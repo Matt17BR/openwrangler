@@ -22,6 +22,7 @@ jobs:
       r_omittable: ${{ steps.proof.outputs.r_omittable }}
       python_omittable: ${{ steps.proof.outputs.python_omittable }}
       windows_omittable: ${{ steps.proof.outputs.windows_omittable }}
+      remote_jupyter_omittable: ${{ steps.proof.outputs.remote_jupyter_omittable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +102,34 @@ jobs:
         run: npx --no-install playwright-core install chromium
       - name: Run headless webview acceptance
         run: npm run test:webview-acceptance
+
+  remote-jupyter-containers:
+    name: Build and audit remote Jupyter containers
+    needs: docs-proof
+    if: ${{ !cancelled() && needs.docs-proof.result == 'success' && needs.docs-proof.outputs.remote_jupyter_omittable == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node
+        with:
+          cache: none
+          install: "false"
+      - uses: ./.github/actions/setup-python
+        with:
+          python-version: "3.15"
+          install: pip-audit uv
+      - name: Verify remote Jupyter locks
+        run: |
+          node scripts/remote-jupyter-lock.mjs
+          npm run lock:remote-jupyter:check
+          npm run audit:remote-jupyter
+      - name: Build Python remote Jupyter image
+        run: docker build --file scripts/remote-jupyter/Dockerfile --tag openwrangler-remote-python:ci scripts/remote-jupyter
+      - name: Build R remote Jupyter images
+        run: |
+          docker build --file scripts/remote-jupyter/Dockerfile.r.base --tag openwrangler-remote-r-base:ci scripts/remote-jupyter
+          docker build --file scripts/remote-jupyter/Dockerfile.r --build-arg OPEN_WRANGLER_REMOTE_R_BASE_IMAGE=openwrangler-remote-r-base:ci --tag openwrangler-remote-r:ci scripts/remote-jupyter
 
   python-runtime:
     name: Execute Python runtime contracts (shard ${{ matrix.shard }}/2)

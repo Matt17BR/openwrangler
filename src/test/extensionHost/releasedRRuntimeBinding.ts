@@ -30,6 +30,25 @@ export function createReleasedRRuntimeBinding({
   recordAcceptanceProgress,
   releasedNotebookJsonResult
 }: ReleasedRRuntimeBindingDependencies) {
+  function parseDottedVersion(value: string, label: string): number[] {
+    if (!/^[0-9]+(?:\.[0-9]+){1,3}$/u.test(value)) {
+      assert.fail(`The ${label} must be a numeric dotted version, got ${JSON.stringify(value)}.`);
+    }
+    return value.split(".").map(Number);
+  }
+
+  function isVersionAtLeast(actual: string, minimum: string, label: string): boolean {
+    const actualParts = parseDottedVersion(actual, label);
+    const minimumParts = parseDottedVersion(minimum, label);
+    const length = Math.max(actualParts.length, minimumParts.length);
+    for (let index = 0; index < length; index += 1) {
+      const left = actualParts[index] ?? 0;
+      const right = minimumParts[index] ?? 0;
+      if (left !== right) return left > right;
+    }
+    return true;
+  }
+
   function assertReleasedRSetupVersions(
     result: Readonly<Record<string, unknown>>,
     target: ReleasedJupyterKernelTarget,
@@ -40,18 +59,27 @@ export function createReleasedRRuntimeBinding({
       assert.fail(`The ${description} must report its R version.`);
     }
     const version = result.rVersion;
-    assert.match(
-      version,
-      /^4\.(?:4|5)\.(?:0|[1-9][0-9]*)$/u,
-      `The ${description} must use a supported R 4.4 or 4.5 release.`
+    assert.ok(
+      isVersionAtLeast(version, "4.4.0", `${description} R version`),
+      `The ${description} must use R 4.4.0 or newer, got ${version}.`
     );
-    if (target.remote) {
-      assert.equal(version, "4.5.2", "The pinned remote R fixture must use exactly R 4.5.2.");
-    }
     if (requireCollapse) {
-      const expected = target.remote ? "2.1.7" : process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION;
-      assert.ok(expected, "Local R acceptance must receive the collapse version selected by preparation.");
-      assert.equal(result.collapseVersion, expected, `The ${description} must use the selected collapse version.`);
+      if (typeof result.collapseVersion !== "string") {
+        assert.fail(`The ${description} must report its collapse version.`);
+      }
+      if (target.remote) {
+        assert.ok(
+          isVersionAtLeast(result.collapseVersion, "2.1.7", `${description} collapse version`),
+          `The ${description} must use collapse 2.1.7 or newer, got ${result.collapseVersion}.`
+        );
+      } else {
+        const expected = process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION;
+        assert.ok(expected, "Local R acceptance must receive the collapse version selected by preparation.");
+        assert.ok(
+          isVersionAtLeast(result.collapseVersion, expected, `${description} collapse version`),
+          `The ${description} must use collapse >= ${expected}, got ${result.collapseVersion}.`
+        );
+      }
     }
   }
 

@@ -22,12 +22,12 @@ const focusedInput = {
   requestedEditors: ["vscode"]
 };
 const notebookVersions = {
-  ipykernel: "6.30.1",
-  "jupyter-client": "8.9.1",
-  pandas: "2.3.3",
-  polars: "1.35.2",
-  duckdb: "1.5.4",
-  pytz: "2026.3.post1"
+  ipykernel: "7.4.0",
+  "jupyter-client": "8.10.0",
+  pandas: "3.1.2",
+  polars: "2.2.0",
+  duckdb: "2.0.1",
+  pytz: "2026.6"
 };
 
 // Package installation is represented at the existing command boundary; real
@@ -204,6 +204,6 @@ test("core environment keeps its smaller package boundary", async (t) => {
   const install = fixture.commands.find((command) => command.args.includes("install"));
   assert.deepEqual(
     install.args.filter((argument) => argument.includes("==")),
-    ["ipykernel==6.30.1", "jupyter-client==8.9.1", "pandas==2.3.3"]
+    ["ipykernel==7.4.0", "jupyter-client==8.10.0", "pandas==3.1.2"]
   );
 });

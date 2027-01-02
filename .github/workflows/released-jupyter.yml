@@ -68,15 +68,12 @@ jobs:
           printf 'version=%s\n' "$r_version" >> "$GITHUB_OUTPUT"
           printf 'Hosted R: %s\n' "$r_version"
       - run: npm ci --ignore-scripts
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e "python[dev]"
-      - run: python -m pip install --no-deps "https://files.pythonhosted.org/packages/90/b0/114463d056b6b328d45557001e848b8ab15539bd8f4fa7a457ccb83e2b5d/uv-0.11.32-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=3da76cd4e2697de30928b8a8524bd39183ac1e08cb7e72833807c022b7cba6c4"
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'linux-python' }}
+      - run: python -m pip install -e "python[dev]" uv
       - run: npm run lock:remote-jupyter:check
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'linux-python' }}
       - run: npm run audit:remote-jupyter
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.target != 'linux-python' }}
-      - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
+      - run: npm run build && npm run package:prepared -- --out openwrangler.vsix
       - run: npm run verify:vsix -- openwrangler.vsix
       - run: npm run build:test-extension
       - name: Build media capture modules
@@ -94,7 +91,7 @@ jobs:
             export OPEN_WRANGLER_PACKAGED_MODE=full
             export OPEN_WRANGLER_REAL_REMOTE_JUPYTER=0
             OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE=python-notebooks \
-              /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix || [[ "$CAPTURE_MEDIA" == "true" ]]
+              /usr/bin/dbus-run-session -- node scripts/run-packaged-editor-tests.mjs openwrangler.vsix
             unset OPEN_WRANGLER_PACKAGED_PYTHON_JUPYTER_PROFILE
             export OPEN_WRANGLER_REAL_JUPYTER_EXTENSION=0
             if [[ "$CAPTURE_MEDIA" == "true" ]]; then
@@ -230,9 +227,8 @@ jobs:
         run: node scripts/run-r-source-qualification.mjs
         env:
           OPEN_WRANGLER_TEST_RSCRIPT: ${{ steps.rscript.outputs.executable }}
-      - run: python -m pip install --upgrade pip
       - run: python -m pip install jupyter-client
-      - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
+      - run: npm run build && npm run package:prepared -- --out openwrangler.vsix
       - run: npm run verify:vsix -- openwrangler.vsix
       - run: npm run build:test-extension
       - id: packaged_editor_r
@@ -291,9 +287,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - *r_private_artifact_contracts
       - *r_source_contracts
-      - run: python -m pip install --upgrade pip
       - run: python -m pip install jupyter-client
-      - run: npm run clean && npm run build && npm run package:prepared -- --out openwrangler.vsix
+      - run: npm run build && npm run package:prepared -- --out openwrangler.vsix
       - run: npm run verify:vsix -- openwrangler.vsix
       - run: npm run build:test-extension
       - id: packaged_editor_r

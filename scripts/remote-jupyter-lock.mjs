@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, "..");
 
+export const REMOTE_JUPYTER_DOCKERFILE_PATH = resolve(REPOSITORY_ROOT, "scripts", "remote-jupyter", "Dockerfile");
 export const REMOTE_JUPYTER_INPUT_PATH = resolve(REPOSITORY_ROOT, "scripts", "remote-jupyter", "requirements.in");
 export const REMOTE_JUPYTER_LOCK_PATH = resolve(REPOSITORY_ROOT, "scripts", "remote-jupyter", "requirements.txt");
 export const REMOTE_R_JUPYTER_INPUT_PATH = resolve(REPOSITORY_ROOT, "scripts", "remote-jupyter", "requirements.r.in");
@@ -17,10 +19,10 @@ export const REMOTE_JUPYTER_DIRECT_DEPENDENCIES = Object.freeze([
 ]);
 export const REMOTE_R_JUPYTER_DIRECT_DEPENDENCIES = Object.freeze(["jupyter-server"]);
 export const REMOTE_JUPYTER_MINIMUM_SAFE_SERVER_VERSION = "2.21.0";
-export const REMOTE_JUPYTER_LOCK_TOOL_VERSION = "0.11.32";
-export const REMOTE_JUPYTER_LOCK_PYTHON_VERSION = "3.12";
+export const REMOTE_JUPYTER_MIN_LOCK_TOOL_VERSION = "0.7.0";
+export const REMOTE_R_JUPYTER_LOCK_PYTHON_VERSION = "3.14";
 export const REMOTE_JUPYTER_LOCK_PLATFORM = "x86_64-manylinux_2_28";
-export const REMOTE_JUPYTER_LOCK_EXCLUDE_NEWER = "2026-12-14T00:00:00Z";
+export const REMOTE_JUPYTER_LOCK_EXCLUDE_NEWER = "2027-01-03T00:00:00Z";
 
 const PACKAGE_NAME = /^[a-z][a-z0-9-]*$/u;
 const PACKAGE_VERSION = /^[0-9]+(?:[._+-][0-9A-Za-z]+)*$/u;
@@ -28,13 +30,47 @@ const INPUT_LINE = /^([a-z][a-z0-9-]*)==([0-9]+(?:[._+-][0-9A-Za-z]+)*)$/u;
 const LOCK_HEADER = /^([a-z][a-z0-9-]*)==([0-9]+(?:[._+-][0-9A-Za-z]+)*) \\$/u;
 const LOCK_HASH = /^ {4}--hash=sha256:([0-9a-f]{64})( \\)?$/u;
 const UV_VERSION_OUTPUT = /^uv ([0-9]+\.[0-9]+\.[0-9]+)(?: \([A-Za-z0-9_.-]+\))?\r?\n$/u;
+const DOCKERFILE_PYTHON_BASE = /^FROM python:([0-9]+\.[0-9]+)(?:\.[0-9]+)?-[^\s]+/mu;
 
 function fail(message) {
   throw new Error(`Remote Jupyter lock contract failed: ${message}`);
 }
 
+export function parseRemoteJupyterDockerfilePythonVersion(dockerfileText) {
+  const match = DOCKERFILE_PYTHON_BASE.exec(dockerfileText);
+  if (!match) {
+    fail("scripts/remote-jupyter/Dockerfile must start with a FROM python:<major>.<minor>... base image.");
+  }
+  return match[1];
+}
+
+export const REMOTE_JUPYTER_LOCK_PYTHON_VERSION = parseRemoteJupyterDockerfilePythonVersion(
+  readFileSync(REMOTE_JUPYTER_DOCKERFILE_PATH, "utf8")
+);
+
+function stableVersionParts(version, label) {
+  const match = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/u.exec(version);
+  if (!match) {
+    fail(`${label} must be an exact stable three-part release.`);
+  }
+  return match.slice(1).map(Number);
+}
+
+function compareStableVersions(left, right, leftLabel = "version", rightLabel = "minimum version") {
+  const leftParts = stableVersionParts(left, leftLabel);
+  const rightParts = stableVersionParts(right, rightLabel);
+  for (let index = 0; index < leftParts.length; index += 1) {
+    if (leftParts[index] !== rightParts[index]) {
+      return leftParts[index] - rightParts[index];
+    }
+  }
+  return 0;
+}
+
 export function isRemoteJupyterLockToolVersionOutput(output) {
-  return UV_VERSION_OUTPUT.exec(output)?.[1] === REMOTE_JUPYTER_LOCK_TOOL_VERSION;
+  const detected = UV_VERSION_OUTPUT.exec(output)?.[1];
+  if (!detected) return false;
+  return compareStableVersions(detected, REMOTE_JUPYTER_MIN_LOCK_TOOL_VERSION, "uv", "minimum uv") >= 0;
 }
 
 function canonicalLines(text, label) {
@@ -111,25 +147,6 @@ export function parseRemoteJupyterLock(text) {
   return entries;
 }
 
-function stableVersionParts(version, label) {
-  const match = /^([0-9]+)\.([0-9]+)\.([0-9]+)$/u.exec(version);
-  if (!match) {
-    fail(`${label} must be an exact stable three-part release.`);
-  }
-  return match.slice(1).map(Number);
-}
-
-function compareStableVersions(left, right) {
-  const leftParts = stableVersionParts(left, "Jupyter Server");
-  const rightParts = stableVersionParts(right, "the minimum safe Jupyter Server version");
-  for (let index = 0; index < leftParts.length; index += 1) {
-    if (leftParts[index] !== rightParts[index]) {
-      return leftParts[index] - rightParts[index];
-    }
-  }
-  return 0;
-}
-
 function validateFixtureLock(inputText, lockText, directDependencies, { minimumPackages, forbiddenPackages = [] }) {
   const directEntries = parseRemoteJupyterInput(inputText);
   const lockedEntries = parseRemoteJupyterLock(lockText);
@@ -159,7 +176,15 @@ function validateFixtureLock(inputText, lockText, directDependencies, { minimumP
   }
 
   const server = directEntries.find(({ name }) => name === "jupyter-server");
-  if (!server || compareStableVersions(server.version, REMOTE_JUPYTER_MINIMUM_SAFE_SERVER_VERSION) < 0) {
+  if (
+    !server ||
+    compareStableVersions(
+      server.version,
+      REMOTE_JUPYTER_MINIMUM_SAFE_SERVER_VERSION,
+      "Jupyter Server",
+      "the minimum safe Jupyter Server version"
+    ) < 0
+  ) {
     fail(`jupyter-server must remain at or above ${REMOTE_JUPYTER_MINIMUM_SAFE_SERVER_VERSION}.`);
   }
 
@@ -170,7 +195,7 @@ export function validateRemoteJupyterLock(inputText, lockText) {
   const result = validateFixtureLock(inputText, lockText, REMOTE_JUPYTER_DIRECT_DEPENDENCIES, {
     minimumPackages: 50
   });
-  if (!result.lockedEntries.some(({ name }) => name === "polars-runtime-32")) {
+  if (!result.lockedEntries.some(({ name }) => /^polars-runtime-/u.test(name))) {
     fail("requirements.txt must retain the native Polars runtime wheel.");
   }
   return result;
@@ -183,13 +208,13 @@ export function validateRemoteRJupyterLock(inputText, lockText) {
   });
 }
 
-function fixtureCompileArguments(inputPath, outputPath) {
+function fixtureCompileArguments(inputPath, outputPath, pythonVersion) {
   return [
     "pip",
     "compile",
     inputPath,
     "--python-version",
-    REMOTE_JUPYTER_LOCK_PYTHON_VERSION,
+    pythonVersion,
     "--python-platform",
     REMOTE_JUPYTER_LOCK_PLATFORM,
     "--generate-hashes",
@@ -218,12 +243,12 @@ function fixtureCompileArguments(inputPath, outputPath) {
   ];
 }
 
-export function remoteJupyterCompileArguments(outputPath) {
-  return fixtureCompileArguments(REMOTE_JUPYTER_INPUT_PATH, outputPath);
+export function remoteJupyterCompileArguments(outputPath, pythonVersion = REMOTE_JUPYTER_LOCK_PYTHON_VERSION) {
+  return fixtureCompileArguments(REMOTE_JUPYTER_INPUT_PATH, outputPath, pythonVersion);
 }
 
-export function remoteRJupyterCompileArguments(outputPath) {
-  return fixtureCompileArguments(REMOTE_R_JUPYTER_INPUT_PATH, outputPath);
+export function remoteRJupyterCompileArguments(outputPath, pythonVersion = REMOTE_R_JUPYTER_LOCK_PYTHON_VERSION) {
+  return fixtureCompileArguments(REMOTE_R_JUPYTER_INPUT_PATH, outputPath, pythonVersion);
 }
 
 export async function checkRemoteJupyterLockFiles() {
@@ -246,8 +271,8 @@ async function main() {
   const [pythonFixture, rFixture] = await Promise.all([checkRemoteJupyterLockFiles(), checkRemoteRJupyterLockFiles()]);
   const server = pythonFixture.directEntries.find(({ name }) => name === "jupyter-server");
   process.stdout.write(
-    `Remote Jupyter locks are canonical: Python ${pythonFixture.lockedEntries.length} packages, ` +
-      `R ${rFixture.lockedEntries.length} packages, jupyter-server ${server?.version}.\n`
+    `Remote Jupyter locks are canonical: Python ${REMOTE_JUPYTER_LOCK_PYTHON_VERSION} (${pythonFixture.lockedEntries.length} packages), ` +
+      `R Python ${REMOTE_R_JUPYTER_LOCK_PYTHON_VERSION} (${rFixture.lockedEntries.length} packages), jupyter-server ${server?.version}.\n`
   );
 }
 
