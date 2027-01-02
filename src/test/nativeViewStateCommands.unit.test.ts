@@ -1507,7 +1507,7 @@ describe("native state and presentation commands", () => {
     registered.setActiveSession(active);
     await command("openWrangler.promoteViewFilters")();
     expect(nativeMocks.showInformationMessage).toHaveBeenLastCalledWith(
-      "Reopen this dataframe in Editing mode to add cleaning steps."
+      "Switch to Editing in the dataframe toolbar to add cleaning steps."
     );
 
     active.metadata = {
