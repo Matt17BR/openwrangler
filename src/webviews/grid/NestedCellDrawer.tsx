@@ -4,6 +4,7 @@ import type { CellValue, ColumnSchema } from "../../shared/protocol";
 import type { OperationIntent } from "../appState";
 import {
   buildNestedTree,
+  expandNestedEntry,
   nestedEntryOperationIntent,
   nestedOperationAvailabilityLabel,
   type NestedTreeEntry
@@ -29,8 +30,13 @@ export function NestedCellDrawer({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
   const entries = useMemo(() => buildNestedTree(cell.raw, column), [cell.raw, column]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(collectExpandableIds(entries)));
-  const visibleEntries = useMemo(() => flattenVisible(entries, expanded), [entries, expanded]);
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set(entries.filter((entry) => entry.hasChildren).map((entry) => entry.id))
+  );
+  const { visibleEntries, firstChildById, parentById } = useMemo(
+    () => flattenVisible(entries, expanded),
+    [entries, expanded]
+  );
   const [activeId, setActiveId] = useState<string>(() => visibleEntries[0]?.id ?? "");
   const activeEntry = visibleEntries.find((entry) => entry.id === activeId) ?? visibleEntries[0];
   const activeEntryId = activeEntry?.id ?? "";
@@ -58,7 +64,7 @@ export function NestedCellDrawer({
     if (typeof target?.scrollIntoView === "function") target.scrollIntoView({ block: "nearest" });
   };
   const toggleEntry = (entry: NestedTreeEntry, expand?: boolean) => {
-    if (entry.children.length === 0) return;
+    if (!entry.hasChildren) return;
     setExpanded((current) => {
       const next = new Set(current);
       const shouldExpand = expand ?? !next.has(entry.id);
@@ -107,17 +113,20 @@ export function NestedCellDrawer({
       }
       case "ArrowRight": {
         event.preventDefault();
-        if (entry.children.length > 0 && !expanded.has(entry.id)) toggleEntry(entry, true);
-        else if (entry.children[0]) focusEntry(entry.children[0].id);
+        if (entry.hasChildren && !expanded.has(entry.id)) toggleEntry(entry, true);
+        else {
+          const firstChild = firstChildById.get(entry.id);
+          if (firstChild) focusEntry(firstChild.id);
+        }
         break;
       }
       case "ArrowLeft": {
         event.preventDefault();
-        if (entry.children.length > 0 && expanded.has(entry.id)) {
+        if (entry.hasChildren && expanded.has(entry.id)) {
           toggleEntry(entry, false);
           break;
         }
-        const parent = parentEntry(entries, entry.id);
+        const parent = parentById.get(entry.id);
         if (parent) focusEntry(parent.id);
         break;
       }
@@ -125,7 +134,7 @@ export function NestedCellDrawer({
       case " ": {
         event.preventDefault();
         if (nestedEntryOperationIntent(column, entry) && onRequestOperationIntent) requestOperation(entry);
-        else if (entry.children.length > 0) toggleEntry(entry);
+        else if (entry.hasChildren) toggleEntry(entry);
         break;
       }
       case "Escape": {
@@ -190,7 +199,7 @@ export function NestedCellDrawer({
               const actionable =
                 nestedEntryOperationIntent(column, entry) !== undefined && onRequestOperationIntent !== undefined;
               const availability = nestedOperationAvailabilityLabel(column, entry);
-              const hasChildren = entry.children.length > 0;
+              const hasChildren = entry.hasChildren;
               const isExpanded = expanded.has(entry.id);
               return (
                 <div
@@ -266,42 +275,26 @@ export function NestedCellDrawer({
   );
 }
 
-function collectExpandableIds(entries: readonly NestedTreeEntry[]): string[] {
-  const ids: string[] = [];
-  const visit = (entry: NestedTreeEntry) => {
-    if (entry.children.length > 0) {
-      ids.push(entry.id);
-      for (const child of entry.children) visit(child);
+function flattenVisible(
+  entries: readonly NestedTreeEntry[],
+  expanded: ReadonlySet<string>
+): {
+  visibleEntries: NestedTreeEntry[];
+  firstChildById: Map<string, NestedTreeEntry>;
+  parentById: Map<string, NestedTreeEntry>;
+} {
+  const visibleEntries: NestedTreeEntry[] = [];
+  const firstChildById = new Map<string, NestedTreeEntry>();
+  const parentById = new Map<string, NestedTreeEntry>();
+  const visit = (entry: NestedTreeEntry, parent?: NestedTreeEntry) => {
+    visibleEntries.push(entry);
+    if (parent) parentById.set(entry.id, parent);
+    if (entry.hasChildren && expanded.has(entry.id)) {
+      const children = expandNestedEntry(entry);
+      if (children[0]) firstChildById.set(entry.id, children[0]);
+      for (const child of children) visit(child, entry);
     }
   };
   for (const entry of entries) visit(entry);
-  return ids;
-}
-
-function flattenVisible(entries: readonly NestedTreeEntry[], expanded: ReadonlySet<string>): NestedTreeEntry[] {
-  const visible: NestedTreeEntry[] = [];
-  const visit = (entry: NestedTreeEntry) => {
-    visible.push(entry);
-    if (entry.children.length > 0 && expanded.has(entry.id)) {
-      for (const child of entry.children) visit(child);
-    }
-  };
-  for (const entry of entries) visit(entry);
-  return visible;
-}
-
-function parentEntry(entries: readonly NestedTreeEntry[], id: string): NestedTreeEntry | undefined {
-  const visit = (entry: NestedTreeEntry): NestedTreeEntry | undefined => {
-    if (entry.children.some((child) => child.id === id)) return entry;
-    for (const child of entry.children) {
-      const found = visit(child);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  for (const entry of entries) {
-    const found = visit(entry);
-    if (found) return found;
-  }
-  return undefined;
+  return { visibleEntries, firstChildById, parentById };
 }

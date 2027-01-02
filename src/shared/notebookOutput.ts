@@ -2,6 +2,7 @@ import type { ColumnSummary, GridPage, LiveGridPage, SessionMetadata } from "./p
 import { PROTOCOL_VERSION } from "./protocol";
 import { isSavedNotebookGridPage, isSavedNotebookMetadata } from "./notebookOutputValidation";
 import { isRecord } from "./runtimeGuards";
+import { exceedsCodePointLimit, utf8ByteLength } from "./utf8";
 
 export const OPEN_WRANGLER_MIME_V2 = "application/vnd.openwrangler.viewer.v2+json";
 export const NOTEBOOK_OUTPUT_DEFAULT_CAPTURE_ROWS = 200;
@@ -251,7 +252,6 @@ function hasBoundedSavedOutputContainers(metadata: unknown, page: unknown, summa
 
 function isWithinPayloadBudget(value: unknown): boolean {
   const stack: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
-  const encoder = new TextEncoder();
   const seen = new WeakSet<object>();
   let nodes = 0;
   let bytes = 0;
@@ -264,7 +264,7 @@ function isWithinPayloadBudget(value: unknown): boolean {
     if (typeof item === "string") {
       if (exceedsCodePointLimit(item, NOTEBOOK_OUTPUT_LIMITS.cellCharacters)) return false;
       if (item.length > NOTEBOOK_OUTPUT_LIMITS.bytes - bytes) return false;
-      bytes += encoder.encode(item).byteLength;
+      bytes += utf8ByteLength(item);
     } else if (typeof item === "number") {
       bytes += 8;
     } else if (typeof item === "boolean") {
@@ -285,7 +285,7 @@ function isWithinPayloadBudget(value: unknown): boolean {
       for (const [key, nested] of Object.entries(item)) {
         if (exceedsCodePointLimit(key, NOTEBOOK_OUTPUT_LIMITS.cellCharacters)) return false;
         if (key.length > NOTEBOOK_OUTPUT_LIMITS.bytes - bytes) return false;
-        bytes += encoder.encode(key).byteLength;
+        bytes += utf8ByteLength(key);
         stack.push({ value: nested, depth: current.depth + 1 });
       }
     } else {
@@ -295,17 +295,8 @@ function isWithinPayloadBudget(value: unknown): boolean {
   }
   try {
     const serialized = JSON.stringify(value);
-    return serialized !== undefined && new TextEncoder().encode(serialized).byteLength <= NOTEBOOK_OUTPUT_LIMITS.bytes;
+    return serialized !== undefined && utf8ByteLength(serialized) <= NOTEBOOK_OUTPUT_LIMITS.bytes;
   } catch {
     return false;
   }
-}
-
-function exceedsCodePointLimit(value: string, maximum: number): boolean {
-  let count = 0;
-  for (const _character of value) {
-    count += 1;
-    if (count > maximum) return true;
-  }
-  return false;
 }

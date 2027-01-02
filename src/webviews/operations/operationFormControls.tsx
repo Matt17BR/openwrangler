@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import type { ColumnSchema, LookupFileColumn } from "../../shared/protocol";
+import { exceedsCodePointLimit, utf8ByteLength } from "../../shared/utf8";
 import { columnOptionLabels } from "../columnOptionLabels";
 
 export function Fieldset({ legend, children }: { legend: string; children: ReactNode }) {
@@ -382,9 +383,9 @@ export function TextField({
   const helpId = useId();
   const validateTextBounds = (input: HTMLInputElement) => {
     input.setCustomValidity(
-      maxCodePoints !== undefined && Array.from(input.value).length > maxCodePoints
+      maxCodePoints !== undefined && exceedsCodePointLimit(input.value, maxCodePoints)
         ? `Use at most ${maxCodePoints.toLocaleString()} characters.`
-        : maxUtf8Bytes !== undefined && new TextEncoder().encode(input.value).byteLength > maxUtf8Bytes
+        : maxUtf8Bytes !== undefined && utf8ByteLength(input.value) > maxUtf8Bytes
           ? `Use at most ${maxUtf8Bytes.toLocaleString()} bytes.`
           : ""
     );

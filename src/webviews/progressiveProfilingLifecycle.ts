@@ -29,8 +29,6 @@ import type { SummaryPanelView } from "./summary/SummaryPanel";
 import { useRefState } from "./useRefState";
 import { vscode } from "./vscodeApi";
 
-const nonCancellableMutationProfileRestartDelayMs = 2_000;
-
 export interface ConfirmedProfileView {
   metadata: SessionMetadata;
   view: ConfirmedView;
@@ -100,7 +98,6 @@ export function useProgressiveProfilingLifecycle({
   const [datasetStatsPending, setDatasetStatsPending] = useState(false);
   const latestValuesByColumn = useRef(new Map<string, string>());
   const retryTimers = useRef(new Map<number, PendingBackgroundRequest>());
-  const mutationProfileRestartTimer = useRef<number | undefined>(undefined);
   const drawerDemandRef = useRef(drawerDemand);
 
   useEffect(() => {
@@ -188,12 +185,6 @@ export function useProgressiveProfilingLifecycle({
     [releaseBackgroundRequest, storeBackgroundDiagnostics]
   );
 
-  const cancelMutationProfileRestart = useCallback(() => {
-    if (mutationProfileRestartTimer.current === undefined) return;
-    window.clearTimeout(mutationProfileRestartTimer.current);
-    mutationProfileRestartTimer.current = undefined;
-  }, []);
-
   const cancelPendingProfiling = useCallback(() => {
     cancelBackgroundRequests();
   }, [cancelBackgroundRequests]);
@@ -211,7 +202,6 @@ export function useProgressiveProfilingLifecycle({
         clearOwners?: boolean;
       } = {}
     ) => {
-      cancelMutationProfileRestart();
       suspendProfiling();
       if (options.clearOwners) summaryOwnersByColumnId.current.clear();
       storeSummaries(options.initialSummaries ?? []);
@@ -238,7 +228,6 @@ export function useProgressiveProfilingLifecycle({
       storeBackgroundDiagnostics(new Map());
     },
     [
-      cancelMutationProfileRestart,
       columnValuesRef,
       readConfirmedView,
       storeBackgroundDiagnostics,
@@ -348,12 +337,6 @@ export function useProgressiveProfilingLifecycle({
         if (owners.has("grid") && !next.has(columnId)) releaseSummaryOwner(columnId, "grid");
       }
       for (const columnId of next) {
-        if (mutationProfileRestartTimer.current !== undefined) {
-          const owners = summaryOwnersByColumnId.current.get(columnId) ?? new Set<SummaryRequestOwner>();
-          owners.add("grid");
-          summaryOwnersByColumnId.current.set(columnId, owners);
-          continue;
-        }
         sendSummaryColumn(columnId, 1, "grid");
       }
     },
@@ -530,17 +513,9 @@ export function useProgressiveProfilingLifecycle({
   const restartProfilingAfterMutation = useCallback(
     (metadata: SessionMetadata) => {
       pruneSummaryOwners(metadata.schema);
-      cancelMutationProfileRestart();
-      if (metadata.capabilities.cancel !== false) {
-        restartProfilingForConfirmedView();
-        return;
-      }
-      mutationProfileRestartTimer.current = window.setTimeout(() => {
-        mutationProfileRestartTimer.current = undefined;
-        restartProfilingForConfirmedView();
-      }, nonCancellableMutationProfileRestartDelayMs);
+      restartProfilingForConfirmedView();
     },
-    [cancelMutationProfileRestart, pruneSummaryOwners, restartProfilingForConfirmedView]
+    [pruneSummaryOwners, restartProfilingForConfirmedView]
   );
 
   const requestValues = useCallback(
@@ -793,11 +768,10 @@ export function useProgressiveProfilingLifecycle({
 
   useEffect(
     () => () => {
-      cancelMutationProfileRestart();
       for (const timer of retryTimers.current.keys()) window.clearTimeout(timer);
       retryTimers.current.clear();
     },
-    [cancelMutationProfileRestart]
+    []
   );
 
   return {

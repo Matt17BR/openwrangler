@@ -1,3 +1,5 @@
+import { utf8ByteLength } from "./utf8";
+
 export const MAX_PORTABLE_REGEX_PATTERN_CODE_POINTS = 4_096;
 export const MAX_PORTABLE_REGEX_PATTERN_UTF8_BYTES = 16_384;
 export const MAX_PORTABLE_REGEX_CAPTURE_GROUPS = 9;
@@ -54,7 +56,7 @@ export function portableRegexContract(pattern: string, group: number): PortableR
     pattern.includes("\0") ||
     pattern.includes("\r") ||
     pattern.includes("\n") ||
-    new TextEncoder().encode(pattern).byteLength > MAX_PORTABLE_REGEX_PATTERN_UTF8_BYTES
+    utf8ByteLength(pattern) > MAX_PORTABLE_REGEX_PATTERN_UTF8_BYTES
   ) {
     throw new TypeError(
       `Regex extraction patterns must be single-line text containing 1 to ${MAX_PORTABLE_REGEX_PATTERN_CODE_POINTS.toLocaleString("en-US")} Unicode scalar values and at most ${MAX_PORTABLE_REGEX_PATTERN_UTF8_BYTES.toLocaleString("en-US")} UTF-8 bytes.`
@@ -188,7 +190,7 @@ export function portableRegexContract(pattern: string, group: number): PortableR
       nullable: false,
       quantified: false,
       minimumWidth: 1,
-      minimumUtf8Bytes: new TextEncoder().encode(token).byteLength
+      minimumUtf8Bytes: utf8ByteLength(token)
     });
   }
 
@@ -221,7 +223,7 @@ export function validatePortableRegexOutputName(value: string): void {
     value.includes("\0") ||
     value.includes("\r") ||
     value.includes("\n") ||
-    new TextEncoder().encode(value).byteLength > MAX_PORTABLE_REGEX_OUTPUT_NAME_UTF8_BYTES
+    utf8ByteLength(value) > MAX_PORTABLE_REGEX_OUTPUT_NAME_UTF8_BYTES
   ) {
     throw new TypeError(
       `Regex extraction output names must be non-empty single-line Unicode scalar text of at most ${MAX_PORTABLE_REGEX_OUTPUT_NAME_UTF8_BYTES.toLocaleString("en-US")} UTF-8 bytes.`
@@ -281,7 +283,7 @@ function consumePortableCharacterClass(
       continue;
     }
     members += 1;
-    minimumUtf8Bytes = Math.min(minimumUtf8Bytes, new TextEncoder().encode(token).byteLength);
+    minimumUtf8Bytes = Math.min(minimumUtf8Bytes, utf8ByteLength(token));
     previousRangeEndpoint = token;
   }
   throw new TypeError("Regex extraction contains an unclosed character class.");

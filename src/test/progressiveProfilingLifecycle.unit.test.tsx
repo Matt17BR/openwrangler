@@ -414,8 +414,7 @@ describe("progressive profiling lifecycle", () => {
     }
   );
 
-  it("keeps automatic profiles quiet after a non-cancellable mutation and prunes removed columns", () => {
-    vi.useFakeTimers();
+  it("prunes removed columns and restarts background profiling immediately after a mutation", () => {
     confirmed = confirmedView({ ...metadata, capabilities: { ...metadata.capabilities, cancel: false } }, "view-a");
     const { result, unmount } = renderLifecycle(closedDrawer);
     try {
@@ -430,15 +429,9 @@ describe("progressive profiling lifecycle", () => {
       const narrowedMetadata: SessionMetadata = { ...confirmed.metadata, schema: [confirmed.metadata.schema[0]!] };
       confirmed = confirmedView(narrowedMetadata, "view-b");
       act(() => result.current.restartProfilingAfterMutation(narrowedMetadata));
-      expect(runtimeEnvelopes("getSummary")).toHaveLength(0);
-
-      act(() => vi.advanceTimersByTime(1_999));
-      expect(runtimeEnvelopes("getSummary")).toHaveLength(0);
-      act(() => vi.advanceTimersByTime(1));
       expect(runtimeEnvelopes("getSummary").map(({ request }) => request.columnIds)).toEqual([["c:0"]]);
     } finally {
       unmount();
-      vi.useRealTimers();
     }
   });
 

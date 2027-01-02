@@ -61,12 +61,6 @@ interface GridColumnRevealLifecycle {
   isPending(): boolean;
 }
 
-// Chromium can publish the final horizontal grid geometry without notifying a
-// ResizeObserver (notably while Cursor reveals another workbench panel). Keep
-// one short, bounded post-layout watch so that silent geometry changes still
-// complete a requested column reveal. Concrete wake signals remain installed
-// after this budget is exhausted and may start another bounded watch.
-const maximumColumnRevealLayoutFrames = 120;
 const ignoreColumnRevealSignal = (): void => undefined;
 
 /** Owns the exact pending generated-column reveal and every wake source that may settle it. */
@@ -152,10 +146,6 @@ export function useGridColumnRevealLifecycle({
     let prepareFocus = true;
     let scheduledFrame: number | undefined;
     let resizeObserver: ResizeObserver | undefined;
-    let layoutFramesRemaining = 0;
-    let forceRevealOnNextFrame = false;
-    let lastRevealGeometry: string | undefined;
-    const revealGeometry = (): string => `${scroller.clientWidth}:${scroller.scrollWidth}:${scroller.scrollLeft}`;
     const requestIsCurrent = (): boolean => {
       if (scrollerRef.current !== scroller) return false;
       const pending = requestRef.current;
@@ -213,8 +203,6 @@ export function useGridColumnRevealLifecycle({
         window.cancelAnimationFrame(scheduledFrame);
         scheduledFrame = undefined;
       }
-      layoutFramesRemaining = 0;
-      forceRevealOnNextFrame = false;
       resizeObserver?.disconnect();
       window.removeEventListener("focus", schedule);
       window.removeEventListener("resize", schedule);
@@ -232,32 +220,15 @@ export function useGridColumnRevealLifecycle({
         stop();
         return;
       }
-      const geometry = revealGeometry();
-      const shouldReveal = forceRevealOnNextFrame || geometry !== lastRevealGeometry;
-      forceRevealOnNextFrame = false;
-      const outcome = shouldReveal ? reveal() : "pending";
-      lastRevealGeometry = revealGeometry();
+      const outcome = reveal();
       if (outcome !== "pending") {
         positionRevealed = outcome === "revealed";
         stop();
-        return;
       }
-      layoutFramesRemaining = Math.max(0, layoutFramesRemaining - 1);
-      if (layoutFramesRemaining > 0) scheduledFrame = window.requestAnimationFrame(runScheduledAttempt);
     }
 
     function schedule(): void {
-      // Concrete layout, projection, or visibility signals force one attempt
-      // and, after a dormant exhaustion, start a fresh bounded geometry watch.
-      if (!wakeSourcesActive) return;
-      forceRevealOnNextFrame = true;
-      if (layoutFramesRemaining === 0) layoutFramesRemaining = maximumColumnRevealLayoutFrames;
-      if (scheduledFrame !== undefined) return;
-      scheduledFrame = window.requestAnimationFrame(runScheduledAttempt);
-    }
-
-    function monitorPostLayoutGeometry(): void {
-      if (!wakeSourcesActive || scheduledFrame !== undefined || layoutFramesRemaining === 0) return;
+      if (!wakeSourcesActive || scheduledFrame !== undefined) return;
       scheduledFrame = window.requestAnimationFrame(runScheduledAttempt);
     }
 
@@ -279,13 +250,9 @@ export function useGridColumnRevealLifecycle({
     grid?.addEventListener("transitionend", schedule);
     grid?.addEventListener("animationend", schedule);
     const initialOutcome = reveal();
-    lastRevealGeometry = revealGeometry();
     if (initialOutcome !== "pending") {
       positionRevealed = initialOutcome === "revealed";
       stop();
-    } else {
-      layoutFramesRemaining = maximumColumnRevealLayoutFrames;
-      monitorPostLayoutGeometry();
     }
 
     return () => {
