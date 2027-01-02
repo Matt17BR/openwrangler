@@ -675,19 +675,41 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
       delimiter <- if (is.null(file_source$delimiter)) "," else file_source$delimiter
       quote_char <- if (is.null(file_source$quoteChar)) "\"" else file_source$quoteChar
       encoding <- if (is.null(file_source$encoding)) "utf-8" else as.character(file_source$encoding)
+      skip_rows <- if (is.null(file_source$skipRows)) 0L else as.integer(file_source$skipRows)
+      decimal_separator <- if (is.null(file_source$decimalSeparator)) "." else as.character(file_source$decimalSeparator)
+      comment_prefix <- if (is.null(file_source$commentPrefix)) "" else as.character(file_source$commentPrefix)
+      na_values <- if (is.null(file_source$naValues)) NULL else as.character(file_source$naValues)
+      row_limit <- if (is.null(file_source$rowLimit)) -1L else as.integer(file_source$rowLimit)
       default_encoding <- tolower(encoding) %in% c("utf-8", "utf8")
+      default_extended <- identical(skip_rows, 0L) && identical(decimal_separator, ".") &&
+        !nzchar(comment_prefix) && is.null(na_values) && row_limit < 0L
       guard <- sprintf(unsupported, "!suffix %in% c(\"csv\", \"tsv\")")
-      if (header && identical(delimiter, ",") && identical(quote_char, "\"") && default_encoding) {
+      if (header && identical(delimiter, ",") && identical(quote_char, "\"") && default_encoding && default_extended) {
         read_lines <- paste0(
           "  return(utils::read.csv(input_path, check.names = FALSE, na.strings = c(\"\", \"NA\"), ",
           "stringsAsFactors = FALSE, numerals = \"no.loss\"))"
         )
       } else {
+        na_expr <- if (is.null(na_values)) {
+          "c(\"\", \"NA\")"
+        } else if (length(na_values) == 0L) {
+          "character()"
+        } else {
+          paste0("c(", paste(vapply(na_values, r_string, character(1L)), collapse = ", "), ")")
+        }
+        extra_args <- character()
+        if (skip_rows > 0L) extra_args <- c(extra_args, sprintf("skip = %dL", skip_rows))
+        if (row_limit > 0L) extra_args <- c(extra_args, sprintf("nrows = %dL", row_limit))
+        extra_suffix <- if (length(extra_args) > 0L) paste0(", ", paste(extra_args, collapse = ", ")) else ""
         table_args <- sprintf(
-          "header = %s, sep = %s, quote = %s, dec = \".\", row.names = NULL, fill = FALSE, comment.char = \"\", check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = c(\"\", \"NA\"), numerals = \"no.loss\", encoding = \"UTF-8\"",
+          "header = %s, sep = %s, quote = %s, dec = %s%s, row.names = NULL, fill = FALSE, comment.char = %s, check.names = FALSE, stringsAsFactors = FALSE, blank.lines.skip = TRUE, na.strings = %s, numerals = \"no.loss\", encoding = \"UTF-8\"",
           if (header) "TRUE" else "FALSE",
           r_string(delimiter),
-          r_string(quote_char)
+          r_string(quote_char),
+          r_string(decimal_separator),
+          extra_suffix,
+          r_string(comment_prefix),
+          na_expr
         )
         if (default_encoding) {
           read_lines <- sprintf("  return(utils::read.table(input_path, %s))", table_args)

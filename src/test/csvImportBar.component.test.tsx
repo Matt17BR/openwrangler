@@ -106,5 +106,31 @@ describe("CsvImportBar and applyImportOptions message", () => {
     expect(
       decodeWebviewMessage({ kind: "applyImportOptions", importOptions: { unknown: true } }, context)
     ).toBeUndefined();
+    expect(
+      decodeWebviewMessage(
+        { kind: "applyImportOptions", importOptions: { delimiter: ",", decimalSeparator: "," } },
+        context
+      )
+    ).toBeUndefined();
+  });
+
+  it("supports compressed delimited files in import-option checks and root globs in dataset splits", async () => {
+    const { canChangeImportOptions } = await import("../extension/webviewPanelHelpers");
+    const { backendImportCapabilityFailure } = await import("../extension/pythonEnvironmentModel");
+    const { splitDatasetGlobPattern } = await import("../shared/datasets");
+
+    const gzCsv = {
+      kind: "file" as const,
+      label: "sales.csv.gz",
+      path: "/tmp/sales.csv.gz",
+      uri: "file:///tmp/sales.csv.gz",
+      importOptions: { encoding: "utf-16le" }
+    };
+    expect(canChangeImportOptions(gzCsv)).toBe(true);
+    expect(backendImportCapabilityFailure("polars", gzCsv)?.option).toBe("encoding");
+    expect(backendImportCapabilityFailure("pandas", gzCsv)).toBeUndefined();
+
+    expect(splitDatasetGlobPattern("C:\\*.parquet", undefined)).toEqual({ base: "C:/", glob: "*.parquet" });
+    expect(splitDatasetGlobPattern("/*.parquet", undefined)).toEqual({ base: "/", glob: "*.parquet" });
   });
 });

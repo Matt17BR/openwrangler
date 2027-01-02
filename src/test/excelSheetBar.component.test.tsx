@@ -26,10 +26,13 @@ describe("ExcelSheetBar and SourceFileChangedBanner", () => {
     const customers = screen.getByRole("tab", { name: "Customers" });
     const summary = screen.getByRole("tab", { name: "Summary" });
     expect(orders).toHaveAttribute("aria-selected", "true");
-    expect(orders).toBeDisabled();
+    expect(orders).toBeEnabled();
+    expect(orders).toHaveAttribute("tabindex", "0");
     expect(customers).toHaveAttribute("aria-selected", "false");
 
     orders.focus();
+    fireEvent.click(orders);
+    expect(onSelectSheet).not.toHaveBeenCalled();
     fireEvent.keyDown(orders, { key: "ArrowRight" });
     expect(customers).toHaveFocus();
     fireEvent.keyDown(customers, { key: "End" });

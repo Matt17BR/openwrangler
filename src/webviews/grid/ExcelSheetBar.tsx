@@ -40,7 +40,7 @@ export function ExcelSheetBar({ sheets, activeSheet, disabled, onSelectSheet }: 
               className={`excelSheetTab${isActive ? " active" : ""}`}
               aria-selected={isActive}
               tabIndex={isActive ? 0 : -1}
-              disabled={disabled || isActive}
+              disabled={disabled}
               title={isActive ? `Current sheet: ${sheet}` : `Switch to sheet ${sheet}`}
               onKeyDown={(event) => handleKeyDown(index, event)}
               onClick={() => {

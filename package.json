@@ -799,7 +799,7 @@
           {
             "id": "openData",
             "title": "Open files or notebook variables",
-            "description": "Start right away with [Open Sample Dataset](command:openWrangler.openSampleDataset), or choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSONL/NDJSON, Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, or a table from a local DuckDB or SQLite database. Browse local databases in the Database Explorer, or opt in to read-only remote URLs in Settings. Use the notebook toolbar for live Python or R dataframes. Run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
+            "description": "Start right away with [Open Sample Dataset](command:openWrangler.openSampleDataset), or choose [Open File Path](command:openWrangler.openPath) for CSV, TSV, Parquet, JSON, JSONL/NDJSON (including .gz and .zst compressed text files), Excel, Arrow IPC/Feather, RDS/RData, SPSS/Stata/SAS, or a table from a local DuckDB or SQLite database. Browse local databases in the Database Explorer, or opt in to read-only remote URLs in Settings. Use the notebook toolbar for live Python or R dataframes. Run a trusted .R file or the R cells in an .Rmd/.qmd document from its editor or Explorer menu."
           },
           {
             "id": "explore",
@@ -814,7 +814,7 @@
           {
             "id": "export",
             "title": "Save code or data",
-            "description": "Copy generated code, save it as a reusable or runnable script, insert it into the originating notebook or R document, or export supported cleaned data to a new CSV or Parquet file."
+            "description": "Copy generated code, save it as a reusable or runnable script, insert it into the originating notebook or R document, or export supported cleaned data to a new CSV, Parquet, JSONL, Excel, or Feather file."
           }
         ]
       }
@@ -833,7 +833,7 @@
         },
         {
           "command": "openWrangler.openRecipeFile",
-          "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceFilename =~ /\\.owplan\\.json$/",
+          "when": "!explorerResourceIsFolder && resourceScheme =~ /^(file|vscode-remote)$/ && resourceFilename =~ /\\.owplan\\.json$/i",
           "group": "navigation@50"
         },
         {
@@ -865,7 +865,7 @@
         },
         {
           "command": "openWrangler.openFile",
-          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && (resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i || resourceFilename =~ /\\.(csv|tsv|jsonl|ndjson)\\.(gz|zst)$/i) && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && (resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i || (resourceExtname =~ /\\.json$/i && !(resourceFilename =~ /\\.owplan\\.json$/i)) || resourceFilename =~ /\\.(csv|tsv|jsonl|ndjson)\\.(gz|zst)$/i) && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
           "group": "navigation@1"
         },
         {
@@ -947,7 +947,7 @@
         },
         {
           "command": "openWrangler.openFile",
-          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && (resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i || resourceFilename =~ /\\.(csv|tsv|jsonl|ndjson)\\.(gz|zst)$/i) && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
+          "when": "resourceScheme =~ /^(file|vscode-remote)$/ && (resourceExtname =~ /\\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls|arrow|feather|rds|rda|rdata|sav|dta|sas7bdat)$/i || (resourceExtname =~ /\\.json$/i && !(resourceFilename =~ /\\.owplan\\.json$/i)) || resourceFilename =~ /\\.(csv|tsv|jsonl|ndjson)\\.(gz|zst)$/i) && !(activeCustomEditorId =~ /^openWrangler\\.(viewer|textDataViewer)$/)",
           "group": "navigation@50"
         },
         {
@@ -1301,7 +1301,7 @@
             "viewing"
           ],
           "default": "editing",
-          "description": "Initial mode for file-backed sessions. Editing remains non-destructive until an explicit export. DuckDB database tables always open in viewing mode."
+          "description": "Initial mode for file-backed sessions. Editing remains non-destructive until an explicit export. Database tables, local lakehouse tables, and remote URLs always open in viewing mode."
         },
         "openWrangler.notebookStartMode": {
           "type": "string",

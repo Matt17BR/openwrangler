@@ -255,7 +255,12 @@ def resolve_lakehouse(path: str, options: Mapping[str, Any]) -> LakehouseResolut
                 part in {"_delta_log", "metadata"} for part in Path(relative).parts[:-1]
             ):
                 files.append(str(resolved))
-    if not files:
+    has_metadata_entries = any(
+        (format_name == "delta" and relative.startswith("_delta_log/") and relative.endswith((".json", ".parquet")))
+        or (format_name == "iceberg" and relative.startswith("metadata/") and relative.endswith(".metadata.json"))
+        for relative, *_ in signature
+    )
+    if not files and not has_metadata_entries:
         raise LocalSourceError(f"No Parquet data files were found in the {format_name} table {base.name}.")
     return LakehouseResolution(base, format_name, tuple(files), tuple(signature))
 

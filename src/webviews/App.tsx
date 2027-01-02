@@ -1049,13 +1049,16 @@ export function App() {
         {metadata && sourceFileChangedSessionId === metadata.sessionId && (
           <SourceFileChangedBanner
             sourceLabel={metadata.source.label}
-            hasSteps={metadata.steps.length > 0}
+            hasSteps={metadata.steps.length > 0 || metadata.draftStep !== undefined}
             disabled={loading || mutationPending || importOptionsPending}
             onReload={() => {
               setSourceFileChangedSessionId(undefined);
               vscode.postMessage({ kind: "reloadSourceFile" });
             }}
-            onDismiss={() => setSourceFileChangedSessionId(undefined)}
+            onDismiss={() => {
+              setSourceFileChangedSessionId(undefined);
+              vscode.postMessage({ kind: "dismissSourceFileChanged" });
+            }}
           />
         )}
         {metadata && notebookVariableStaleSessionId === metadata.sessionId && (
@@ -1066,7 +1069,10 @@ export function App() {
               setNotebookVariableStaleSessionId(undefined);
               vscode.postMessage({ kind: "reloadNotebookVariable" });
             }}
-            onDismiss={() => setNotebookVariableStaleSessionId(undefined)}
+            onDismiss={() => {
+              setNotebookVariableStaleSessionId(undefined);
+              vscode.postMessage({ kind: "dismissNotebookVariableStale" });
+            }}
           />
         )}
         {metadata && savedFilePlanNotice && savedFilePlanNotice.sessionId === metadata.sessionId && (

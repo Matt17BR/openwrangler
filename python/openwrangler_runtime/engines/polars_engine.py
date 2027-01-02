@@ -540,6 +540,31 @@ def _polars_query_cell(value: Any, dtype: Any) -> dict[str, Any]:
     }
 
 
+def _iceberg_metadata_target(base_path: Path) -> str:
+    """Resolve the current Iceberg metadata JSON file under a local table directory."""
+
+    metadata_dir = base_path / "metadata"
+    if metadata_dir.is_dir():
+        hint = metadata_dir / "version-hint.text"
+        if hint.is_file():
+            try:
+                version = hint.read_text(encoding="utf-8").strip()
+            except OSError:
+                version = ""
+            if version:
+                for candidate_name in (f"v{version}.metadata.json", f"{version}.metadata.json"):
+                    candidate = metadata_dir / candidate_name
+                    if candidate.is_file():
+                        return str(candidate)
+        candidates = sorted(
+            (item for item in metadata_dir.glob("*.metadata.json") if item.is_file()),
+            key=lambda item: (item.stat().st_mtime_ns, item.name),
+        )
+        if candidates:
+            return str(candidates[-1])
+    return str(base_path)
+
+
 class PolarsEngine(DataFrameEngine):
     name = "polars"
     runtime_modules = ("polars",)
@@ -853,7 +878,7 @@ class PolarsEngine(DataFrameEngine):
             if resolution.format == "delta":
                 frame = pl.scan_delta(str(resolution.base_path))
             else:
-                frame = pl.scan_iceberg(str(resolution.base_path))
+                frame = pl.scan_iceberg(_iceberg_metadata_target(resolution.base_path))
             frame.collect_schema()
         except (pl.exceptions.PolarsError, OSError, ValueError, RuntimeError, ImportError) as error:
             raise EngineError(
@@ -3052,6 +3077,20 @@ class PolarsEngine(DataFrameEngine):
                 read_args.append("has_header=False")
             if source_options.get("lineEnding") == "cr":
                 read_args.append('eol_char="\\r"')
+            skip_rows = source_options.get("skipRows")
+            if isinstance(skip_rows, int) and not isinstance(skip_rows, bool) and skip_rows > 0:
+                read_args.append(f"skip_rows={skip_rows}")
+            if source_options.get("decimalSeparator") == ",":
+                read_args.append("decimal_comma=True")
+            comment_prefix = source_options.get("commentPrefix")
+            if isinstance(comment_prefix, str) and len(comment_prefix) == 1:
+                read_args.append(f"comment_prefix={python_literal(comment_prefix)}")
+            na_values = source_options.get("naValues")
+            if isinstance(na_values, list):
+                read_args.append(f"null_values={python_literal(na_values)}")
+            row_limit = source_options.get("rowLimit")
+            if isinstance(row_limit, int) and not isinstance(row_limit, bool) and row_limit > 0:
+                read_args.append(f"n_rows={row_limit}")
             allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
             top_level.append(
                 f'''def read_input(path):

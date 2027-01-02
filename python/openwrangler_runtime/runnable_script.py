@@ -102,7 +102,13 @@ def runnable_source_options(source: Mapping[str, Any]) -> dict[str, Any]:
     options = source.get("importOptions")
     if not isinstance(options, Mapping):
         return {}
-    return {str(key): value for key, value in options.items() if isinstance(value, (str, bool, int))}
+    copied: dict[str, Any] = {}
+    for key, value in options.items():
+        if isinstance(value, (str, bool, int)):
+            copied[str(key)] = value
+        elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+            copied[str(key)] = list(value)
+    return copied
 
 
 def python_literal(value: Any) -> str:

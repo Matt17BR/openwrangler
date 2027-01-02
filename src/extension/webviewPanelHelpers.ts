@@ -1,4 +1,3 @@
-import * as path from "path";
 import * as vscode from "vscode";
 import type {
   DataBackend,
@@ -15,6 +14,7 @@ import { operationByKind, type FileEngine } from "../shared/operations";
 import type { BridgeRequestOptions, FileReconfigurationOptions, SavedFileWork } from "./dataBridge";
 import { readWebviewBootstrapSettings, type WebviewBootstrapSettings } from "./configuration";
 import { escapeHtml } from "./escapeHtml";
+import { normalizedFileExtension } from "./files/fileExtensions";
 
 export const PANEL_RUNTIME_CLEANUP_TIMEOUT_MS = 2_000;
 
@@ -276,7 +276,7 @@ export function withoutDatasetStats(metadata: SessionMetadata): SessionMetadata 
 export function canChangeImportOptions(source: SessionSource): boolean {
   if (source.kind !== "file" || isReadOnlySource(source) || isFileDatasetSource(source)) return false;
   if (source.importOptions?.lakehouse !== undefined) return false;
-  const extension = path.extname(source.path ?? source.uri ?? "").toLowerCase();
+  const extension = normalizedFileExtension(source.path ?? source.uri ?? "");
   return extension === ".csv" || extension === ".tsv" || extension === ".xlsx" || extension === ".xls";
 }
 

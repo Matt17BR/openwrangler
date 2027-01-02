@@ -100,6 +100,15 @@ def _ensure_duckdb_extension(connection: Any, extension: str, label: str) -> Non
         ) from error
 
 
+def _sqlite_readonly_uri(absolute: Path) -> str:
+    uri = absolute.as_uri()
+    # On Windows, Path("//server/share/db.sqlite").as_uri() produces "file://server/share/db.sqlite",
+    # which SQLite's URI parser rejects unless prefixed with four slashes ("file:////server/...").
+    if uri.startswith("file://") and not uri.startswith("file:///"):
+        uri = "file:////" + uri[len("file://") :]
+    return f"{uri}?mode=ro"
+
+
 def _validate_sqlite_table(path: str, table: str) -> None:
     """Check that one exact SQLite table or view exists using a read-only standard-library connection."""
 
@@ -114,14 +123,14 @@ def _validate_sqlite_table(path: str, table: str) -> None:
     try:
         # A read-only SQLite URI verifies the exact table or view without
         # creating a journal, schema change, or lock write.
-        connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True)
+        connection = sqlite3.connect(_sqlite_readonly_uri(absolute), uri=True)
         connection.execute("PRAGMA query_only = ON")
         row = connection.execute(
             "SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [table]
         ).fetchone()
     except EngineError:
         raise
-    except _duckdb_runtime_errors() as error:
+    except (sqlite3.Error, *_duckdb_runtime_errors()) as error:
         raise EngineError(f"DuckDB could not read the SQLite database {absolute.name}: {error}") from error
     finally:
         if connection is not None:

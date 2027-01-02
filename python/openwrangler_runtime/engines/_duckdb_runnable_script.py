@@ -59,7 +59,10 @@ def compile_duckdb_runnable_script(
         hive = bool(dataset_options["hivePartitioning"])
         if format_name == "parquet":
             read_dataset = (
-                "    relation = connection.read_parquet(files, hive_partitioning=" + python_literal(hive) + ")\n"
+                "    escaped_files = [glob.escape(item) for item in files]\n"
+                "    relation = connection.read_parquet(escaped_files, hive_partitioning="
+                + python_literal(hive)
+                + ")\n"
                 "    names = list(relation.columns)\n"
                 "    if partition_columns and all(name in names for name in partition_columns):\n"
                 "        ordered = [name for name in names if name not in partition_columns]\n"
@@ -81,7 +84,8 @@ def compile_duckdb_runnable_script(
                 quote_char = '"'
             header = "False" if source_options.get("hasHeader") is False else "True"
             read_dataset = (
-                "    return connection.read_csv(files, delimiter="
+                "    escaped_files = [glob.escape(item) for item in files]\n"
+                "    return connection.read_csv(escaped_files, delimiter="
                 + python_literal(delimiter)
                 + ", quotechar="
                 + python_literal(quote_char)
@@ -135,13 +139,29 @@ def read_input(connection, path):
         read_args = [f"delimiter={python_literal(delimiter)}", f"header={header_value}"]
         if quote_char != '"':
             read_args.append(f"quotechar={python_literal(quote_char)}")
+        decimal_separator = source_options.get("decimalSeparator")
+        if isinstance(decimal_separator, str) and decimal_separator != ".":
+            read_args.append(f"decimal={python_literal(decimal_separator)}")
+        skip_rows = source_options.get("skipRows")
+        if isinstance(skip_rows, int) and not isinstance(skip_rows, bool) and skip_rows > 0:
+            read_args.append(f"skiprows={skip_rows}")
+        comment_prefix = source_options.get("commentPrefix")
+        if isinstance(comment_prefix, str) and len(comment_prefix) == 1:
+            read_args.append(f"comment={python_literal(comment_prefix)}")
+        na_values = source_options.get("naValues")
+        if isinstance(na_values, list):
+            read_args.append(f"na_values={python_literal(na_values)}")
+        row_limit = source_options.get("rowLimit")
+        read_expr = f"connection.read_csv(str(path), {', '.join(read_args)})"
+        if isinstance(row_limit, int) and not isinstance(row_limit, bool) and row_limit > 0:
+            read_expr = f"{read_expr}.limit({row_limit})"
         allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'
         top_level.append(
             f'''def read_input(connection, path):
     """Read the {format_labels[format_name]} input through DuckDB with the session import options."""
     if not path.name.lower().endswith({allowed_literal}):
         raise ValueError(f"Unsupported input file extension: {{path.suffix.lower()}}")
-    return connection.read_csv(str(path), {", ".join(read_args)})'''
+    return {read_expr}'''
         )
     elif dataset_options is None and format_name == "parquet":
         if has_interval:
@@ -176,6 +196,9 @@ def read_input(connection, path):
     """Read the JSON array input through DuckDB."""
     if path.suffix.lower() != ".json":
         raise ValueError(f"Unsupported input file extension: {path.suffix.lower()}")
+    raw = path.read_text(encoding="utf-8-sig").strip()
+    if raw == "[]":
+        return connection.sql("SELECT 1 WHERE FALSE")
     return connection.read_json(str(path), format="array")'''
         )
     elif dataset_options is None:
@@ -353,6 +376,8 @@ def read_input(connection, path):
         "from pathlib import Path",
         "import duckdb",
     ]
+    if dataset_options is not None:
+        imports.insert(1, "import glob")
     if has_interval or special_parquet:
         imports.extend(
             [

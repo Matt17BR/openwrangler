@@ -100,6 +100,8 @@ export interface FileReconfigurationOptions extends BridgeRequestOptions {
   targetBridge?: OpenWranglerBridge;
   /** The work the target replays: the current plan (default), only its first applied steps, or the work saved for the target. */
   plan?: "current" | "saved" | { readonly steps: number };
+  /** Reopen the same source even when import options and engine did not change (e.g., reloading after on-disk edits). */
+  forceReload?: boolean;
 }
 
 /** Host-only recipe preview applied to the active file session. */

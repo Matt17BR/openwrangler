@@ -14,7 +14,13 @@ import type {
   SessionOpenedResponse,
   SessionSource
 } from "../shared/protocol";
-import { engineLabel, isReadOnlySource, isRemoteSource, sourceDisplayLabel } from "../shared/protocol";
+import {
+  engineLabel,
+  isFileDatasetSource,
+  isReadOnlySource,
+  isRemoteSource,
+  sourceDisplayLabel
+} from "../shared/protocol";
 import {
   isRecoveryViewContextId,
   SNAPSHOT_VIEW_CONTEXT_PREFIX,
@@ -973,8 +979,18 @@ export class OpenWranglerPanel {
       return;
     }
 
+    if (decoded.kind === "dismissSourceFileChanged") {
+      this.sourceFileChangedSessionId = undefined;
+      return;
+    }
+
     if (decoded.kind === "reloadNotebookVariable") {
       await this.reloadNotebookVariable();
+      return;
+    }
+
+    if (decoded.kind === "dismissNotebookVariableStale") {
+      this.notebookVariableStaleSessionId = undefined;
       return;
     }
 
@@ -1555,11 +1571,8 @@ export class OpenWranglerPanel {
   }
 
   private attachSourceFileWatcher(metadata: SessionMetadata): void {
-    const uri =
-      metadata.source.kind === "file" && !isReadOnlySource(metadata.source) && !isRemoteSource(metadata.source)
-        ? fileSourceUri(metadata.source)
-        : undefined;
-    const filePath = uri?.scheme === "file" ? uri.fsPath : undefined;
+    const uri = this.editableLocalFileUri(metadata);
+    const filePath = uri?.fsPath;
     const hadPendingFileChange = this.sourceFileChangedSessionId !== undefined;
     this.sourceFileChangedSessionId = undefined;
     if (hadPendingFileChange) {
@@ -1629,7 +1642,13 @@ export class OpenWranglerPanel {
   }
 
   private editableLocalFileUri(metadata: SessionMetadata): vscode.Uri | undefined {
-    if (metadata.source.kind !== "file" || isReadOnlySource(metadata.source) || isRemoteSource(metadata.source)) {
+    if (
+      metadata.source.kind !== "file" ||
+      isReadOnlySource(metadata.source) ||
+      isRemoteSource(metadata.source) ||
+      isFileDatasetSource(metadata.source) ||
+      metadata.source.importOptions?.lakehouse !== undefined
+    ) {
       return undefined;
     }
     const uri = fileSourceUri(metadata.source);
@@ -1756,7 +1775,11 @@ export class OpenWranglerPanel {
       }
     }
     if (this.disposed || this.sessionId !== metadata.sessionId || !sheets || sheets.length === 0) return;
-    const activeSheet = metadata.source.importOptions?.sheetName ?? sheets[0];
+    const indexedSheet =
+      metadata.source.importOptions?.sheetIndex !== undefined
+        ? sheets[metadata.source.importOptions.sheetIndex]
+        : undefined;
+    const activeSheet = metadata.source.importOptions?.sheetName ?? indexedSheet ?? sheets[0];
     this.excelSheets = { sessionId: metadata.sessionId, sheets, activeSheet };
     void this.postRendererMessage({ kind: "excelSheets", ...this.excelSheets });
   }

@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import type { DataBackend, SessionSource } from "../shared/protocol";
 import { isDuckDBTableSource, isLakehouseSource, isRemoteSource, isSQLiteTableSource } from "../shared/protocol";
+import { normalizedFileExtension } from "./files/fileExtensions";
 
 export type FileDataBackend = Extract<DataBackend, "pandas" | "polars" | "duckdb">;
 
@@ -244,10 +245,8 @@ const R_ONLY_FORMAT_EXTENSIONS = new Set(["rds", "rda", "rdata", "sav", "dta", "
 function sourceExtension(source: SessionSource): string | undefined {
   const path = source.path;
   if (typeof path !== "string" || path.length === 0) return undefined;
-  const lastSlash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  const baseName = path.slice(lastSlash + 1);
-  const dot = baseName.lastIndexOf(".");
-  return dot > 0 ? baseName.slice(dot + 1).toLowerCase() : undefined;
+  const normalized = normalizedFileExtension(path);
+  return normalized.startsWith(".") && normalized.length > 1 ? normalized.slice(1) : undefined;
 }
 
 function isROnlyFormatSource(source: SessionSource): boolean {

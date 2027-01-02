@@ -29,11 +29,30 @@ export const allowedVsixEntryPatterns = [
   /^extension\/r\/openwrangler_runtime\/[a-z0-9_]+\.R$/u
 ];
 
-const rFrameContractEntry = "extension/r/openwrangler_runtime/frame_contract.R";
-const rInteractiveAgentEntry = "extension/r/openwrangler_runtime/interactive_agent.R";
-const rKernelAgentEntry = "extension/r/openwrangler_runtime/kernel_agent.R";
-const rKernelExportsEntry = "extension/r/openwrangler_runtime/kernel_exports.R";
-const rProcessAgentEntry = "extension/r/openwrangler_runtime/process_agent.R";
+const rRuntimeEntries = [
+  "expression_ir.R",
+  "frame_contract.R",
+  "frame_contract_operations.R",
+  "frame_contract_views.R",
+  "frame_export.R",
+  "frame_profiling.R",
+  "frame_transforms.R",
+  "frame_transforms_reshape.R",
+  "interactive_agent.R",
+  "kernel_agent.R",
+  "kernel_apply.R",
+  "kernel_bind.R",
+  "kernel_by_example.R",
+  "kernel_codegen.R",
+  "kernel_codegen_helpers.R",
+  "kernel_decode.R",
+  "kernel_exports.R",
+  "kernel_file_io.R",
+  "kernel_session.R",
+  "kernel_wire.R",
+  "operation_catalog_generated.R",
+  "process_agent.R"
+].map((name) => `extension/r/openwrangler_runtime/${name}`);
 
 export const requiredVsixEntries = Object.freeze([
   "[Content_Types].xml",
@@ -57,11 +76,7 @@ export const requiredVsixEntries = Object.freeze([
   "extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py",
   "extension/python/openwrangler_runtime/server.py",
   "extension/python/openwrangler_runtime/version.py",
-  rFrameContractEntry,
-  rInteractiveAgentEntry,
-  rKernelAgentEntry,
-  rKernelExportsEntry,
-  rProcessAgentEntry
+  ...rRuntimeEntries
 ]);
 
 const windowsReservedBasename = /^(?:aux|com[1-9¹²³]|con|lpt[1-9¹²³]|nul|prn)$/iu;

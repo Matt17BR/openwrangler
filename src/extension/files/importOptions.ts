@@ -203,7 +203,16 @@ export async function promptImportOptions(
       encoding: encodingChoice.value,
       quoteChar,
       hasHeader: header.value,
-      ...(currentLineEnding !== undefined || lineEnding.value === "cr" ? { lineEnding: lineEnding.value } : {})
+      ...(currentLineEnding !== undefined || lineEnding.value === "cr" ? { lineEnding: lineEnding.value } : {}),
+      ...(currentImportOptions?.skipRows !== undefined ? { skipRows: currentImportOptions.skipRows } : {}),
+      ...(currentImportOptions?.decimalSeparator !== undefined && currentImportOptions.decimalSeparator !== delimiter
+        ? { decimalSeparator: currentImportOptions.decimalSeparator }
+        : {}),
+      ...(currentImportOptions?.naValues !== undefined ? { naValues: [...currentImportOptions.naValues] } : {}),
+      ...(currentImportOptions?.commentPrefix !== undefined
+        ? { commentPrefix: currentImportOptions.commentPrefix }
+        : {}),
+      ...(currentImportOptions?.rowLimit !== undefined ? { rowLimit: currentImportOptions.rowLimit } : {})
     };
   } finally {
     prompts.dispose();

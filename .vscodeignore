@@ -17,6 +17,7 @@ coverage/**
 .vscode/**
 .vscode-test/**
 .git/**
+.gitattributes
 .gitignore
 .node-version
 .npmrc

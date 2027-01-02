@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { CsvExportOptions, ExportOptions, ParquetCompression, RowAxisExportPolicy } from "../shared/protocol";
 import type { ActiveSessionSnapshot } from "./sessionCoordinator";
+import { normalizedFileExtension } from "./files/fileExtensions";
 
 export type NativeExportFormat = "csv" | "parquet" | "jsonl" | "xlsx" | "feather";
 
@@ -81,7 +82,8 @@ function csvExportDefaults(snapshot: ActiveSessionSnapshot): CsvExportOptions {
   const supportsUnicodeQuote = snapshot.metadata.backend === "pandas";
   const supportsConfiguredQuote = snapshot.metadata.backend !== "r";
   const fallbackDelimiter =
-    snapshot.metadata.source.kind === "file" && snapshot.metadata.source.label.toLowerCase().endsWith(".tsv")
+    snapshot.metadata.source.kind === "file" &&
+    normalizedFileExtension(snapshot.metadata.source.path ?? snapshot.metadata.source.label) === ".tsv"
       ? "\t"
       : ",";
   let delimiter = validExportCharacter(imported?.delimiter, supportsUnicodeDelimiter) ?? fallbackDelimiter;

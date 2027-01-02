@@ -5,12 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeWebviewMessage } from "../extension/webviewMessage";
 import { runExcelSheetSwitch, runSourceFileReload } from "../extension/webviewPanelReconfiguration";
 import type { WebviewPanelReconfigurationHost } from "../extension/webviewPanelReconfiguration";
-import type { SessionOpenedResponse, SessionSource } from "../shared/protocol";
+import type { OpenWranglerRequest, SessionOpenedResponse, SessionSource } from "../shared/protocol";
 import { SourceFileWatcher } from "../extension/files/sourceFileWatcher";
+import { SessionCoordinator } from "../extension/sessionCoordinator";
+import { openedResponse, openRequest, pageResponseForMetadata } from "./sessionCoordinatorTestFixtures";
 
 const watchCallbacks = vi.hoisted(() => ({
   onChange: new Set<() => void>(),
   onCreate: new Set<() => void>(),
+  onDelete: new Set<() => void>(),
+  lastPattern: undefined as string | undefined,
   disposed: false
 }));
 
@@ -27,8 +31,9 @@ vi.mock("vscode", async (importOriginal) => {
     RelativePattern,
     workspace: {
       ...actual.workspace,
-      createFileSystemWatcher: () => {
+      createFileSystemWatcher: (pattern: { pattern?: string }) => {
         watchCallbacks.disposed = false;
+        watchCallbacks.lastPattern = pattern?.pattern;
         return {
           onDidChange: (cb: () => void) => {
             watchCallbacks.onChange.add(cb);
@@ -38,7 +43,10 @@ vi.mock("vscode", async (importOriginal) => {
             watchCallbacks.onCreate.add(cb);
             return { dispose: () => watchCallbacks.onCreate.delete(cb) };
           },
-          onDidDelete: () => ({ dispose: () => undefined }),
+          onDidDelete: (cb: () => void) => {
+            watchCallbacks.onDelete.add(cb);
+            return { dispose: () => watchCallbacks.onDelete.delete(cb) };
+          },
           dispose: () => {
             watchCallbacks.disposed = true;
           }
@@ -54,6 +62,8 @@ describe("Excel sheet switching and source file watcher", () => {
   afterEach(async () => {
     watchCallbacks.onChange.clear();
     watchCallbacks.onCreate.clear();
+    watchCallbacks.onDelete.clear();
+    watchCallbacks.lastPattern = undefined;
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
@@ -72,6 +82,26 @@ describe("Excel sheet switching and source file watcher", () => {
 
     expect(decodeWebviewMessage({ kind: "reloadSourceFile" }, context)).toEqual({ kind: "reloadSourceFile" });
     expect(decodeWebviewMessage({ kind: "reloadSourceFile", extra: 1 }, context)).toBeUndefined();
+    expect(decodeWebviewMessage({ kind: "dismissSourceFileChanged" }, context)).toEqual({
+      kind: "dismissSourceFileChanged"
+    });
+    expect(decodeWebviewMessage({ kind: "dismissNotebookVariableStale" }, context)).toEqual({
+      kind: "dismissNotebookVariableStale"
+    });
+  });
+
+  it("escapes glob metacharacters in watched file names", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "ow-watch-glob-"));
+    tempDirs.push(dir);
+    const file = path.join(dir, "sales [2025].csv");
+    await writeFile(file, "a\n1\n", "utf8");
+    const watcher = new SourceFileWatcher(file, vi.fn());
+    try {
+      await watcher.refreshBaseline();
+      expect(watchCallbacks.lastPattern).toBe("sales [[]2025[]].csv");
+    } finally {
+      watcher.dispose();
+    }
   });
 
   it("notifies only when file size or mtime actually changes and stops after dispose", async () => {
@@ -200,7 +230,69 @@ describe("Excel sheet switching and source file watcher", () => {
       "s1",
       2,
       excelSource,
-      expect.objectContaining({ cancellation: expect.anything() })
+      expect.objectContaining({ cancellation: expect.anything(), forceReload: true })
     );
+  });
+
+  it("allows forceReload on SessionCoordinator when import options and engine are unchanged", async () => {
+    const csvSource: SessionSource = {
+      ...openRequest.source,
+      uri: "file:///workspace/sample.csv",
+      importOptions: { delimiter: ",", encoding: "utf-8", quoteChar: '"', hasHeader: true }
+    };
+    let openCalls = 0;
+    let lastOpened = openedResponse("runtime-1", "polars");
+    const runtimeBridge = {
+      request: vi.fn(async (req: OpenWranglerRequest) => {
+        if (req.kind === "openSession") {
+          openCalls += 1;
+          const base = openedResponse(req.requestedSessionId ?? `runtime-${openCalls}`, "polars");
+          lastOpened = {
+            ...base,
+            metadata: {
+              ...base.metadata,
+              source: csvSource,
+              shape: { rows: openCalls, columns: 0 },
+              filteredShape: { rows: openCalls, columns: 0 }
+            },
+            page: { ...base.page, totalRows: openCalls }
+          };
+          return lastOpened;
+        }
+        if (req.kind === "getPage") {
+          return pageResponseForMetadata(req, lastOpened.metadata);
+        }
+        return { kind: "sessionClosed" as const, sessionId: lastOpened.metadata.sessionId };
+      })
+    };
+    const coordinator = new SessionCoordinator();
+    const bridge = coordinator.createBridge(runtimeBridge);
+    try {
+      const opened = await bridge.request({
+        ...openRequest,
+        source: csvSource
+      });
+      expect(opened.kind).toBe("sessionOpened");
+      if (opened.kind !== "sessionOpened") return;
+
+      const unchanged = await bridge.reconfigureFileSession!(
+        opened.metadata.sessionId,
+        opened.metadata.revision,
+        csvSource
+      );
+      expect(unchanged.kind).toBe("error");
+      if (unchanged.kind === "error") expect(unchanged.code).toBe("import_options_unchanged");
+
+      const reloaded = await bridge.reconfigureFileSession!(
+        opened.metadata.sessionId,
+        opened.metadata.revision,
+        csvSource,
+        { forceReload: true }
+      );
+      expect(reloaded.kind === "error" ? reloaded : reloaded.kind).toBe("sessionOpened");
+      if (reloaded.kind === "sessionOpened") expect(reloaded.metadata.shape.rows).toBe(2);
+    } finally {
+      coordinator.dispose();
+    }
   });
 });

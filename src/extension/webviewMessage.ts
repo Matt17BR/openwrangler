@@ -68,7 +68,9 @@ export type WebviewRequest =
     }
   | { kind: "switchExcelSheet"; sheetName: string }
   | { kind: "reloadSourceFile" }
+  | { kind: "dismissSourceFileChanged" }
   | { kind: "reloadNotebookVariable" }
+  | { kind: "dismissNotebookVariableStale" }
   | { kind: "restoreSavedFilePlan" }
   | { kind: "dismissSavedFilePlan" }
   | { kind: "changeBackend" }
@@ -260,6 +262,13 @@ export function decodeWebviewMessage(
       return undefined;
     }
     if (
+      record.decimalSeparator !== undefined &&
+      record.delimiter !== undefined &&
+      record.decimalSeparator === record.delimiter
+    ) {
+      return undefined;
+    }
+    if (
       record.naValues !== undefined &&
       (!Array.isArray(record.naValues) ||
         record.naValues.length > 32 ||
@@ -306,11 +315,11 @@ export function decodeWebviewMessage(
       ? { kind: "switchExcelSheet", sheetName: message.sheetName }
       : undefined;
   }
-  if (message.kind === "reloadSourceFile") {
-    return hasExactKeys(message, ["kind"]) ? { kind: "reloadSourceFile" } : undefined;
-  }
   if (
+    message.kind === "reloadSourceFile" ||
+    message.kind === "dismissSourceFileChanged" ||
     message.kind === "reloadNotebookVariable" ||
+    message.kind === "dismissNotebookVariableStale" ||
     message.kind === "restoreSavedFilePlan" ||
     message.kind === "dismissSavedFilePlan"
   ) {
