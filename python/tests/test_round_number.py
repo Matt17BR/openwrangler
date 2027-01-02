@@ -397,19 +397,28 @@ def test_pandas_round_extended_float_range(precision_case: str) -> None:
     expected = []
     # Decimal independently rounds the exact extended input, without first
     # reducing it to Python's binary64 float or copying the production divmod.
-    with localcontext() as context:
-        context.prec = info.maxexp * 2 + info.nmant
-        for value in values:
-            if not np.isfinite(value) or decimals >= positive_limit:
-                expected.append(value)
-            elif decimals <= -negative_limit:
-                expected.append(np.copysign(np.longdouble(0), value))
-            else:
-                numerator, denominator = value.as_integer_ratio()
-                exact = Decimal(numerator) / Decimal(denominator)
-                rounded = exact.quantize(Decimal(f"1e{-decimals}"), rounding=ROUND_HALF_EVEN)
-                parsed = np.fromstring(str(rounded), dtype=np.longdouble, sep=" ")[0]
-                expected.append(np.copysign(parsed, value))
+    import sys
+
+    previous_max_digits = sys.get_int_max_str_digits()
+    required_digits = info.maxexp * 2 + info.nmant
+    if previous_max_digits and previous_max_digits < required_digits:
+        sys.set_int_max_str_digits(required_digits)
+    try:
+        with localcontext() as context:
+            context.prec = required_digits
+            for value in values:
+                if not np.isfinite(value) or decimals >= positive_limit:
+                    expected.append(value)
+                elif decimals <= -negative_limit:
+                    expected.append(np.copysign(np.longdouble(0), value))
+                else:
+                    numerator, denominator = value.as_integer_ratio()
+                    exact = Decimal(numerator) / Decimal(denominator)
+                    rounded = exact.quantize(Decimal(f"1e{-decimals}"), rounding=ROUND_HALF_EVEN)
+                    parsed = np.fromstring(str(rounded), dtype=np.longdouble, sep=" ")[0]
+                    expected.append(np.copysign(parsed, value))
+    finally:
+        sys.set_int_max_str_digits(previous_max_digits)
     for result in rounded_frames(PandasEngine(), source, decimals):
         assert result["rounded"].dtype == source["value"].dtype
         for actual, wanted in zip(result["rounded"].array, expected, strict=True):

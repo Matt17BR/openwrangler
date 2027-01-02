@@ -962,7 +962,7 @@ local({
   feather_details <- openwrangler_r_frame_contract$write_feather(compression_capture, feather_target)
   assert_identical(feather_details$rows, 2L, "Feather export changed the row count")
   assert_identical(feather_details$columns, 5L, "Feather export changed the column count")
-  feather_frame <- arrow::read_feather(feather_target)
+  feather_frame <- arrow::read_ipc_file(feather_target)
   assert_identical(names(feather_frame), names(compression_frame), "Feather export changed column names")
   assert_identical(feather_frame$id, compression_frame$id, "Feather export changed integer values")
   assert_identical(feather_frame$label, compression_frame$label, "Feather export changed text values")

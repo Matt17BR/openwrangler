@@ -23,7 +23,7 @@ from .base import is_null_scalar as _is_null_value
 def _pandas_is_missing_scalar(value: Any) -> bool:
     import numpy as np
 
-    return (
+    return bool(
         _is_null_value(value)
         or (isinstance(value, (float, np.floating)) and np.isnan(value))
         or (isinstance(value, Decimal) and value.is_nan())

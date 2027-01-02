@@ -190,13 +190,14 @@ def _open_wrangler_join_rows(left, right, join_type, keys, outputs, summary=None
         right_freq = right_keys.groupby(key_columns, dropna=False, sort=False).size().to_frame("__ow_rc").reset_index()
         common = left_freq.merge(right_freq, on=key_columns, how="inner", sort=False)
         if len(common):
-            products = common["__ow_lc"].to_numpy(dtype=np.int64) * common["__ow_rc"].to_numpy(dtype=np.int64)
-            matched_pairs = int(products.sum())
-            matched_left = int(common["__ow_lc"].sum())
-            matched_right = int(common["__ow_rc"].sum())
+            left_counts = common["__ow_lc"].to_numpy(dtype=np.int64)
+            right_counts = common["__ow_rc"].to_numpy(dtype=np.int64)
+            matched_pairs = int((left_counts * right_counts).sum())
+            matched_left = int(left_counts.sum())
+            matched_right = int(right_counts.sum())
     duplicate_right_rows = 0
     if right_freq is not None:
-        duplicate_right_rows = int(right_freq.loc[right_freq["__ow_rc"] > 1, "__ow_rc"].sum())
+        duplicate_right_rows = int(right_freq.loc[right_freq["__ow_rc"] > 1, "__ow_rc"].to_numpy(dtype=np.int64).sum())
     unmatched_left, unmatched_right = left_rows - matched_left, right_rows - matched_right
     if summary is not None:
         summary.update(
