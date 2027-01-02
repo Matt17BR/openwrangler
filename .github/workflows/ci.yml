@@ -127,7 +127,7 @@ jobs:
           python -m ruff format --check python
       - name: Python types
         if: ${{ matrix.shard == 1 }}
-        run: node scripts/run-pyright.mjs python
+        run: node scripts/run-pyright.mjs -p python
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
       - name: Python tests (shard ${{ matrix.shard }}/2)

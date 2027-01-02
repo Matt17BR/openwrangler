@@ -55,3 +55,4 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 pythonVersion = "3.10"
 typeCheckingMode = "basic"
 include = ["openwrangler_runtime"]
+exclude = ["tests"]
