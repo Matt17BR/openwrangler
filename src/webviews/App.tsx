@@ -918,6 +918,10 @@ export function App() {
     gridColumnOrderDiffersFromSchema(metadata.schema, gridViewState.columnOrder, gridViewState.pinnedColumnIds);
 
   if (foregroundError && !metadata) {
+    const showPythonRuntimeAction =
+      /\bpython\b|missing_dependencies|dependency|runtime/iu.test(foregroundError.message) ||
+      foregroundError.code === "missing_dependencies" ||
+      foregroundError.code === "dependency_guard_failed";
     return (
       <TerminalOpenErrorView
         message={foregroundError.message}
@@ -927,6 +931,7 @@ export function App() {
         importOptionsPending={importOptionsPending}
         runtimeDependencyInstallPending={runtimeDependencyInstallPending}
         onRequestImportOptionsChange={requestImportOptionsChange}
+        onChangeRuntime={showPythonRuntimeAction ? () => vscode.postMessage({ kind: "changeRuntime" }) : undefined}
       />
     );
   }

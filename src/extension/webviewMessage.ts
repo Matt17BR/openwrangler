@@ -75,6 +75,7 @@ export type WebviewRequest =
   | { kind: "applyEngineAdvisor"; engine: "polars" | "duckdb" }
   | { kind: "cancelActiveRequest" }
   | { kind: "installRuntimeDependencies" }
+  | { kind: "changeRuntime" }
   | { kind: "exportData" }
   | { kind: "lookupFile"; requestId: string; file?: LookupFile }
   | { kind: "keepCopiedPlan" }
@@ -327,8 +328,8 @@ export function decodeWebviewMessage(
   if (message.kind === "cancelActiveRequest") {
     return hasExactKeys(message, ["kind"]) ? { kind: "cancelActiveRequest" } : undefined;
   }
-  if (message.kind === "installRuntimeDependencies") {
-    return hasExactKeys(message, ["kind"]) ? { kind: "installRuntimeDependencies" } : undefined;
+  if (message.kind === "installRuntimeDependencies" || message.kind === "changeRuntime") {
+    return hasExactKeys(message, ["kind"]) ? { kind: message.kind } : undefined;
   }
   if (message.kind === "exportData") {
     return hasExactKeys(message, ["kind"]) ? { kind: "exportData" } : undefined;

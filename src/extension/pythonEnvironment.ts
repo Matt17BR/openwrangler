@@ -490,9 +490,13 @@ export async function resolvePythonEnvironment(
     }
   }
   attempt.assertActive();
-  const message = `No compatible Python 3.10 or newer interpreter was found. ${failures
+  const detail = failures
     .map((error) => (error instanceof Error ? error.message : String(error)))
-    .join(" ")}`;
+    .filter((text) => text.length > 0)
+    .join(" ");
+  const message = detail
+    ? `No compatible Python 3.10 or newer interpreter was found. ${detail}`
+    : "No compatible Python 3.10 or newer interpreter was found. Select one with Open Wrangler: Change Runtime.";
   if (failures.every((error) => error instanceof PythonCandidateUnavailableError)) {
     throw new PythonEnvironmentUnavailableError(message);
   }
@@ -534,39 +538,57 @@ async function discoverWindowsSystemPythonExecutablesWithinAttempt(
   const environment = buildPythonProcessEnvironment(attempt.environment);
   const executableCheck = attempt.executableCheck;
   const launcher = resolvePythonCommandPath("py", environment, executableCheck, "win32");
-  if (!launcher) return [];
-  let stdout: string;
-  let stderr: string;
-  try {
-    const result = await attempt.wait(
-      attempt.processExecutor(launcher, ["-0p"], {
-        env: {
-          ...environment,
-          PYLAUNCHER_NO_SEARCH_PATH: "1",
-          PYTHON_MANAGER_AUTOMATIC_INSTALL: "0"
-        },
-        maxBuffer: 256 * 1024,
-        shell: false,
-        signal: attempt.signal,
-        timeout: attempt.commandTimeout(),
-        windowsHide: true
-      })
-    );
-    stdout = result.stdout;
-    stderr = result.stderr;
-  } catch (error) {
-    if (isPythonEnvironmentResolutionTerminalError(error)) throw error;
-    throw new Error(
-      `the Python launcher could not list installed runtimes: ${error instanceof Error ? error.message : String(error)}`
+  const discovered: string[] = [];
+  if (launcher) {
+    let stdout: string;
+    let stderr: string;
+    try {
+      const result = await attempt.wait(
+        attempt.processExecutor(launcher, ["-0p"], {
+          env: {
+            ...environment,
+            PYLAUNCHER_NO_SEARCH_PATH: "1",
+            PYTHON_MANAGER_AUTOMATIC_INSTALL: "0"
+          },
+          maxBuffer: 256 * 1024,
+          shell: false,
+          signal: attempt.signal,
+          timeout: attempt.commandTimeout(),
+          windowsHide: true
+        })
+      );
+      stdout = result.stdout;
+      stderr = result.stderr;
+    } catch (error) {
+      if (isPythonEnvironmentResolutionTerminalError(error)) throw error;
+      throw new Error(
+        `the Python launcher could not list installed runtimes: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+    attempt.assertActive();
+    discovered.push(
+      ...parseWindowsPythonLauncherOutput(`${stdout}\n${stderr}`)
+        .slice(0, MAX_SYSTEM_PYTHON_CANDIDATES)
+        .filter((candidate) => {
+          attempt.assertActive();
+          return executableCheck(candidate);
+        })
     );
   }
-  attempt.assertActive();
-  return parseWindowsPythonLauncherOutput(`${stdout}\n${stderr}`)
-    .slice(0, MAX_SYSTEM_PYTHON_CANDIDATES)
-    .filter((candidate) => {
-      attempt.assertActive();
-      return executableCheck(candidate);
-    });
+  const seen = new Set(discovered.map((candidate) => candidate.toLocaleLowerCase("en-US")));
+  for (const name of ["python3", "python"]) {
+    if (discovered.length >= MAX_SYSTEM_PYTHON_CANDIDATES) break;
+    attempt.assertActive();
+    const fallback = resolvePythonCommandPath(name, environment, executableCheck, "win32");
+    if (!fallback) continue;
+    const normalized = path.win32.normalize(fallback);
+    if (/[\\/]WindowsApps[\\/]/iu.test(normalized)) continue;
+    const key = normalized.toLocaleLowerCase("en-US");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    discovered.push(normalized);
+  }
+  return discovered;
 }
 
 export function parseWindowsPythonLauncherOutput(output: string): string[] {

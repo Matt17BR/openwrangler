@@ -83,7 +83,7 @@ export function collectSanitizedDiagnostics(
   const active = coordinator?.activeSession();
   const coordinatorDiagnostics = coordinator?.diagnostics();
   const pythonPath = getSetting<string>("pythonPath", "").trim();
-  const rPath = getSetting<string>("rPath", "").trim();
+  const rPath = getSetting<string>("rscriptPath", "").trim();
 
   return formatSanitizedDiagnostics({
     extensionVersion,

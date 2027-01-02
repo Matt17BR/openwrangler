@@ -288,16 +288,14 @@ describe("native state and presentation commands", () => {
     await expect(command("openWrangler.copyCode")()).resolves.toBe(updated.code);
   });
 
-  it("offers a file entry point before a dataframe is open", () => {
+  it("shows viewsWelcome when no live variables exist and shows Operations when a dataframe is active", () => {
     const registered = register(noDraftSnapshot());
     registered.setActiveSession(undefined);
 
     expect(treeLeaves("openWrangler.operations").map(nodePresentation)).toEqual([
       ["No active dataframe", "Open a source from Data sources"]
     ]);
-    expect(treeChildren("openWrangler.dataSources").map((node) => [node.label, node.command])).toEqual([
-      ["Open a data file", expect.objectContaining({ command: "openWrangler.openPath" })]
-    ]);
+    expect(treeChildren("openWrangler.dataSources")).toEqual([]);
     registered.setActiveSession(noDraftSnapshot());
     expect(treeLeaves("openWrangler.operations").map((node) => node.label)).toContain("Rename column");
     expect(
@@ -305,7 +303,7 @@ describe("native state and presentation commands", () => {
         (node) => (node.command as { command: string }).command === "openWrangler.startOperation"
       )
     ).toBe(true);
-    expect(treeChildren("openWrangler.dataSources").map((node) => node.label)).toEqual(["Open a data file"]);
+    expect(treeChildren("openWrangler.dataSources")).toEqual([]);
   });
 
   it("updates source discovery states without refreshing Operations and releases both subscriptions", () => {
@@ -656,15 +654,7 @@ describe("native state and presentation commands", () => {
     const registered = register(noDraftSnapshot(), undefined, undefined, undefined, variableProvider);
     registered.setActiveSession(undefined);
 
-    expect(
-      treeChildren("openWrangler.dataSources").map((node) => [node.label, node.description, node.command])
-    ).toEqual([
-      [
-        "Open a data file",
-        "Choose CSV, TSV, Parquet, Excel, or JSONL",
-        expect.objectContaining({ command: "openWrangler.openPath" })
-      ]
-    ]);
+    expect(treeChildren("openWrangler.dataSources")).toEqual([]);
   });
 
   it("keeps saved Formula outputs in native context after later Rename and Drop steps", () => {

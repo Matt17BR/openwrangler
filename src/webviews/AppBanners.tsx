@@ -218,7 +218,8 @@ export function TerminalOpenErrorView({
   importOptionsDisabled,
   importOptionsPending,
   runtimeDependencyInstallPending,
-  onRequestImportOptionsChange
+  onRequestImportOptionsChange,
+  onChangeRuntime
 }: {
   message: string;
   installDependencyAction: ReactNode;
@@ -227,6 +228,7 @@ export function TerminalOpenErrorView({
   importOptionsPending: boolean;
   runtimeDependencyInstallPending: boolean;
   onRequestImportOptionsChange: (actionId?: string, trigger?: HTMLButtonElement) => void;
+  onChangeRuntime?: () => void;
 }) {
   return (
     <main className="app app-error">
@@ -234,6 +236,17 @@ export function TerminalOpenErrorView({
       <p role="alert">{message}</p>
       <div className="errorActions">
         {installDependencyAction}
+        {onChangeRuntime && (
+          <button
+            type="button"
+            className="toolbarButton"
+            disabled={runtimeDependencyInstallPending || importOptionsPending}
+            title="Select a different Python 3.10 or newer interpreter"
+            onClick={onChangeRuntime}
+          >
+            <span className="codicon codicon-tools" aria-hidden="true" /> Change Python runtime
+          </button>
+        )}
         {canChangeImportOptions && (
           <button
             type="button"

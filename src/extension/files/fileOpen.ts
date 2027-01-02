@@ -47,6 +47,11 @@ export class OpenWranglerCustomEditorProvider implements vscode.CustomReadonlyEd
     token: vscode.CancellationToken
   ): Promise<void> {
     if (token.isCancellationRequested) return;
+    if (!vscode.workspace.isTrusted) {
+      void promptManageWorkspaceTrust("Trust this workspace before opening data files in Open Wrangler.");
+      webviewPanel.dispose();
+      return;
+    }
     if (document.uri.scheme !== "untitled" && !supportedSchemes.has(document.uri.scheme)) {
       // Diffs and Git views open the original side in the default editor too. Closing it would close the whole diff.
       webviewPanel.webview.options = { enableScripts: false, localResourceRoots: [] };
@@ -914,6 +919,10 @@ export const registerFileCommands = (
 
   context.subscriptions.push(
     vscode.commands.registerCommand("openWrangler.openFile", async (resource?: unknown) => {
+      if (!vscode.workspace.isTrusted) {
+        await promptManageWorkspaceTrust("Trust this workspace before opening data files in Open Wrangler.");
+        return;
+      }
       const target = resolveFileTarget(resource);
       if (!target) {
         await vscode.commands.executeCommand("openWrangler.openPath");
@@ -934,6 +943,10 @@ export const registerFileCommands = (
 
   context.subscriptions.push(
     vscode.commands.registerCommand("openWrangler.openPath", async () => {
+      if (!vscode.workspace.isTrusted) {
+        await promptManageWorkspaceTrust("Trust this workspace before opening data files in Open Wrangler.");
+        return;
+      }
       const enabledFileTypes = getEnabledFileTypes();
       if (enabledFileTypes.length === 0) {
         await vscode.window.showWarningMessage("Enable at least one Open Wrangler file type in Settings.");
@@ -1189,3 +1202,10 @@ const validateRegularFileTarget = async (
   }
   return true;
 };
+
+async function promptManageWorkspaceTrust(message: string): Promise<void> {
+  const action = await vscode.window.showWarningMessage(message, "Manage Workspace Trust");
+  if (action === "Manage Workspace Trust") {
+    await vscode.commands.executeCommand("workbench.trust.manage");
+  }
+}

@@ -344,6 +344,9 @@ describe("database explorer metadata and persistence", () => {
       discoverDatabaseObjects
     } as unknown as OpenWranglerBridge);
     try {
+      const emptyProvider = new DatabaseExplorerTreeProvider(memento());
+      expect(await emptyProvider.getChildren()).toEqual([]);
+      emptyProvider.dispose();
       const roots = await provider.getChildren();
       expect(roots.map((node) => node.label)).toEqual(["analytics.duckdb", "orders.sqlite"]);
       expect(roots[0]?.description).toBe("DuckDB database");
