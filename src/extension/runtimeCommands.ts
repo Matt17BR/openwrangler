@@ -20,7 +20,7 @@ export function registerRuntimeCommands(
             : await vscode.window.showInputBox({
                 title: "Change Open Wrangler Python Runtime",
                 prompt:
-                  "Enter a Python 3.10-3.14 executable path for this workspace. Leave empty to remove the workspace override.",
+                  "Enter a Python 3.10 or newer executable path for this workspace. Leave empty to remove the workspace override.",
                 value: current,
                 placeHolder: "/path/to/python"
               });

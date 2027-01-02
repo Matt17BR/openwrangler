@@ -1200,7 +1200,7 @@ describe("PythonBridge trusted pickle preflight", () => {
     Object.assign(bridge as object, { spawnProcess });
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({
-      missing: ["pandas>=2.3.3,<4", "pyarrow>=25,<26"]
+      missing: ["pandas>=2.3.3", "pyarrow>=25"]
     });
     const warning = vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined);
 
@@ -1211,7 +1211,7 @@ describe("PythonBridge trusted pickle preflight", () => {
         executable: environment.executable,
         version: environment.version,
         source: environment.source,
-        missing: ["pandas>=2.3.3,<4", "pyarrow>=25,<26"]
+        missing: ["pandas>=2.3.3", "pyarrow>=25"]
       });
       expect(pythonEnvironment.probeDependencies).toHaveBeenCalledWith(
         environment,
@@ -1219,16 +1219,14 @@ describe("PythonBridge trusted pickle preflight", () => {
           {
             importModule: "pandas",
             distribution: "pandas",
-            installSpec: "pandas>=2.3.3,<4",
-            minimumVersion: "2.3.3",
-            maximumVersionExclusive: "4"
+            installSpec: "pandas>=2.3.3",
+            minimumVersion: "2.3.3"
           },
           {
             importModule: "pyarrow",
             distribution: "pyarrow",
-            installSpec: "pyarrow>=25,<26",
-            minimumVersion: "25",
-            maximumVersionExclusive: "26"
+            installSpec: "pyarrow>=25",
+            minimumVersion: "25"
           }
         ],
         join("/extension", "python", "openwrangler_runtime", "dependency_guard.py")
@@ -1244,7 +1242,7 @@ describe("PythonBridge trusted pickle preflight", () => {
 
       await expect(bridge.installTrustedPickleDependencies(preflight)).resolves.toBe(false);
       expect(warning).toHaveBeenCalledWith(
-        `Install pandas>=2.3.3,<4, pyarrow>=25,<26 into ${environment.executable}?`,
+        `Install pandas>=2.3.3, pyarrow>=25 into ${environment.executable}?`,
         { modal: true, detail: "Open Wrangler never installs packages without this confirmation." },
         "Install"
       );

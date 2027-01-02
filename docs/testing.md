@@ -38,7 +38,7 @@ Notebook integration and Jupyter acceptance contracts live under `src/test/noteb
 
 ## Native R editor dependencies
 
-Native R contract tests require R 4.4 or 4.5 with `jsonlite`. Optional packages unlock full feature coverage: `arrow`, `nanoparquet`, `bit64`, `clock`, `readxl`, `dplyr`, `data.table`, `collapse`, and `IRkernel` (for notebook journeys). CI installs binary packages from a dated Posit Package Manager snapshot (`2026-08-14`).
+Native R contract tests run on R 4.x (CI tests R 4.4 and 4.6) with `jsonlite`. Optional packages unlock full feature coverage: `arrow`, `nanoparquet`, `bit64`, `clock`, `readxl`, `dplyr`, `data.table`, `collapse`, and `IRkernel` (for notebook journeys). CI installs binary packages from a dated Posit Package Manager snapshot (`2026-08-14`).
 
 ## Installed-editor & manual release scenarios
 

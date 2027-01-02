@@ -15,7 +15,7 @@ Branch protection requires CodeQL and five fast PR checks:
   accessibility audits, keyboard/interaction journeys, and layout/icon geometry checks).
 - **Python runtime contracts** runs Ruff, Pyright and Pytest across two Ubuntu 24.04 shards with the declared Python
   dependencies.
-- **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.5
+- **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.6
   snapshot on two Ubuntu 24.04 workers (frame, catalog, transport, native cancellation and kernel-agent phases).
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
   `platform-smoke` and `daily-core` selector in current stable VS Code.

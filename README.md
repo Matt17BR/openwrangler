@@ -208,8 +208,9 @@ for native R numbers, memory usage, and test setup.
 
 - **VS Code 1.96 or newer.** Workspace Trust is required before opening files, running code, or exporting (Open
   Wrangler stays inactive in Restricted Mode).
-- **Python 3.10 to 3.14** for Python engines. Missing packages are listed before Open Wrangler offers to install them.
-  On Windows, notebooks need CPython 3.10.15+, 3.11.10+, 3.12.4+, 3.13, or 3.14.
+- **Python 3.10 or newer** for Python engines. Missing packages are listed before Open Wrangler offers to install them.
+  On Windows, notebooks need CPython 3.10.15+, 3.11.10+, 3.12.4+, or 3.13+.
+- **R 4.x** for native R workflows (no hard R version ceiling; CI tests R 4.4 and 4.6).
 - Other VS Code-based desktop editors have limited coverage. Browser-hosted editors and Remote SSH are not yet
   supported.
 

@@ -475,7 +475,7 @@ export async function resolvePythonEnvironment(
   } catch (error) {
     if (isPythonEnvironmentResolutionTerminalError(error)) throw error;
     throw new Error(
-      `No compatible Python 3.10-3.14 interpreter was found. Windows Python discovery failed: ${
+      `No compatible Python 3.10 or newer interpreter was found. Windows Python discovery failed: ${
         error instanceof Error ? error.message : String(error)
       }`
     );
@@ -490,7 +490,7 @@ export async function resolvePythonEnvironment(
     }
   }
   attempt.assertActive();
-  const message = `No compatible Python 3.10-3.14 interpreter was found. ${failures
+  const message = `No compatible Python 3.10 or newer interpreter was found. ${failures
     .map((error) => (error instanceof Error ? error.message : String(error)))
     .join(" ")}`;
   if (failures.every((error) => error instanceof PythonCandidateUnavailableError)) {
@@ -572,9 +572,12 @@ async function discoverWindowsSystemPythonExecutablesWithinAttempt(
 export function parseWindowsPythonLauncherOutput(output: string): string[] {
   const candidates: Array<{ executable: string; minor: number; freeThreaded: boolean }> = [];
   for (const line of output.split(/\r?\n/)) {
-    const match =
-      /^\s*-(?:V:)?(?:(?:PythonCore)[\\/])?3\.(10|11|12|13|14)(t?)(?:-[A-Za-z0-9]+)?(?:\s+\*)?\s+(.+?)\s*$/i.exec(line);
+    const match = /^\s*-(?:V:)?(?:(?:PythonCore)[\\/])?3\.(\d+)(t?)(?:-[A-Za-z0-9]+)?(?:\s+\*)?\s+(.+?)\s*$/i.exec(
+      line
+    );
     if (!match) continue;
+    const minor = Number.parseInt(match[1] ?? "", 10);
+    if (!isSupportedPythonVersion(3, minor)) continue;
     let executable = match[3]?.trim() ?? "";
     if (executable.endsWith("*")) executable = executable.slice(0, -1).trimEnd();
     if (executable.startsWith('"') || executable.endsWith('"')) {
@@ -585,7 +588,7 @@ export function parseWindowsPythonLauncherOutput(output: string): string[] {
     if (!isFullyQualifiedWindowsExecutable(executable)) continue;
     candidates.push({
       executable: path.win32.normalize(executable),
-      minor: Number.parseInt(match[1] ?? "", 10),
+      minor,
       freeThreaded: (match[2] ?? "").toLocaleLowerCase("en-US") === "t"
     });
   }
@@ -687,7 +690,7 @@ async function probeEnvironment(
   const [major, minor, patch] = version;
   if (!isSupportedPythonVersion(major, minor)) {
     throw new PythonCandidateUnavailableError(
-      `${reportedExecutable} is Python ${major}.${minor}.${patch}; Open Wrangler requires Python 3.10-3.14.`
+      `${reportedExecutable} is Python ${major}.${minor}.${patch}; Open Wrangler requires Python 3.10 or newer.`
     );
   }
   return {

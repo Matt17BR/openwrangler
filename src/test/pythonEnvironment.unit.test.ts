@@ -26,11 +26,11 @@ describe("Python environment requirements", () => {
     expect(requiredDependencies("duckdb", source).map((item) => item.importModule)).toEqual(modules);
     expect(requiredDependencies("duckdb", discoverySource).map((item) => item.importModule)).toEqual(modules);
   });
-  it("accepts exactly the supported Python minor range", () => {
+  it("accepts Python 3.10 and newer without an arbitrary upper ceiling", () => {
     expect(isSupportedPythonVersion(3, 10)).toBe(true);
     expect(isSupportedPythonVersion(3, 14)).toBe(true);
+    expect(isSupportedPythonVersion(3, 15)).toBe(true);
     expect(isSupportedPythonVersion(3, 9)).toBe(false);
-    expect(isSupportedPythonVersion(3, 15)).toBe(false);
     expect(isSupportedPythonVersion(2, 14)).toBe(false);
   });
 
@@ -40,67 +40,61 @@ describe("Python environment requirements", () => {
     const xls: SessionSource = { kind: "file", label: "legacy.xls", path: "/tmp/legacy.xls" };
 
     expect(requiredDependencies("polars", parquet).map((item) => item.installSpec)).toEqual([
-      "polars>=1.35.2,!=1.44.0,<2"
+      "polars>=1.35.2,!=1.44.0"
     ]);
     expect(requiredDependencies("duckdb", parquet)).toEqual([
       {
         importModule: "duckdb",
         distribution: "duckdb",
-        installSpec: "duckdb>=1.5.4,<3",
-        minimumVersion: "1.5.4",
-        maximumVersionExclusive: "3"
+        installSpec: "duckdb>=1.5.4",
+        minimumVersion: "1.5.4"
       },
       {
         importModule: "pytz",
         distribution: "pytz",
-        installSpec: "pytz>=2026.3.post1,<2027",
-        minimumVersion: "2026.3.post1",
-        maximumVersionExclusive: "2027"
+        installSpec: "pytz>=2026.3.post1",
+        minimumVersion: "2026.3.post1"
       }
     ]);
     expect(requiredDependencies("pandas", parquet).map((item) => item.installSpec)).toEqual([
-      "pandas>=2.3.3,<4",
-      "pyarrow>=25,<26"
+      "pandas>=2.3.3",
+      "pyarrow>=25"
     ]);
     expect(requiredDependencies("pandas", xlsx)).toEqual([
       {
         importModule: "pandas",
         distribution: "pandas",
-        installSpec: "pandas>=2.3.3,<4",
-        minimumVersion: "2.3.3",
-        maximumVersionExclusive: "4"
+        installSpec: "pandas>=2.3.3",
+        minimumVersion: "2.3.3"
       },
       {
         importModule: "openpyxl",
         distribution: "openpyxl",
-        installSpec: "openpyxl>=3.1.5,<4",
-        minimumVersion: "3.1.5",
-        maximumVersionExclusive: "4"
+        installSpec: "openpyxl>=3.1.5",
+        minimumVersion: "3.1.5"
       }
     ]);
     expect(requiredDependencies("pandas", xls)).toEqual([
       {
         importModule: "pandas",
         distribution: "pandas",
-        installSpec: "pandas>=2.3.3,<4",
-        minimumVersion: "2.3.3",
-        maximumVersionExclusive: "4"
+        installSpec: "pandas>=2.3.3",
+        minimumVersion: "2.3.3"
       },
       {
         importModule: "xlrd",
         distribution: "xlrd",
-        installSpec: "xlrd>=2.0.2,<3",
-        minimumVersion: "2.0.2",
-        maximumVersionExclusive: "3"
+        installSpec: "xlrd>=2.0.2",
+        minimumVersion: "2.0.2"
       }
     ]);
     expect(requiredDependencies("polars", xlsx).map((item) => item.installSpec)).toEqual([
-      "polars>=1.35.2,!=1.44.0,<2",
-      "fastexcel>=0.20.2,<1"
+      "polars>=1.35.2,!=1.44.0",
+      "fastexcel>=0.20.2"
     ]);
     expect(requiredDependencies("polars", xls).map((item) => item.installSpec)).toEqual([
-      "polars>=1.35.2,!=1.44.0,<2",
-      "fastexcel>=0.20.2,<1"
+      "polars>=1.35.2,!=1.44.0",
+      "fastexcel>=0.20.2"
     ]);
   });
 
@@ -109,16 +103,14 @@ describe("Python environment requirements", () => {
       {
         importModule: "pandas",
         distribution: "pandas",
-        installSpec: "pandas>=2.3.3,<4",
-        minimumVersion: "2.3.3",
-        maximumVersionExclusive: "4"
+        installSpec: "pandas>=2.3.3",
+        minimumVersion: "2.3.3"
       },
       {
         importModule: "pyarrow",
         distribution: "pyarrow",
-        installSpec: "pyarrow>=25,<26",
-        minimumVersion: "25",
-        maximumVersionExclusive: "26"
+        installSpec: "pyarrow>=25",
+        minimumVersion: "25"
       }
     ]);
   });
@@ -160,7 +152,7 @@ describe("Python environment requirements", () => {
     expect(automaticBackends(utf16Le)).toEqual(["pandas"]);
     expect(automaticBackends(utf16Be)).toEqual(["pandas"]);
     expect(requiredDependencies(automaticBackends(lossyUtf8)[0], lossyUtf8).map((item) => item.installSpec)).toEqual([
-      "pandas>=2.3.3,<4"
+      "pandas>=2.3.3"
     ]);
   });
 

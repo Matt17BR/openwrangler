@@ -263,7 +263,7 @@ describe("PythonBridge environment resource selection", () => {
       path: testPythonExecutablePath("/data/analytics")
     };
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
-    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["duckdb>=1.5.4,<3"] });
+    vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: ["duckdb>=1.5.4"] });
     await expect(bridge.discoverDuckDBTables(source)).resolves.toMatchObject({
       kind: "error",
       code: "missing_dependencies"
@@ -307,7 +307,7 @@ describe("PythonBridge environment resource selection", () => {
     const { internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies)
-      .mockResolvedValueOnce({ missing: ["pytz>=2026.3.post1,<2027"] })
+      .mockResolvedValueOnce({ missing: ["pytz>=2026.3.post1"] })
       .mockResolvedValueOnce({ missing: [] });
 
     await expect(internals.prepareRequest(automaticOpenSessionRequest(source))).resolves.toMatchObject({
@@ -345,8 +345,8 @@ describe("PythonBridge environment resource selection", () => {
     const { internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies)
-      .mockResolvedValueOnce({ missing: ["fastexcel>=0.20.2,<1"] })
-      .mockResolvedValueOnce({ missing: ["openpyxl>=3.1.5,<4"] });
+      .mockResolvedValueOnce({ missing: ["fastexcel>=0.20.2"] })
+      .mockResolvedValueOnce({ missing: ["openpyxl>=3.1.5"] });
 
     const response = await internals.prepareRequest(automaticOpenSessionRequest(source));
     expect(response).toMatchObject({
@@ -356,11 +356,11 @@ describe("PythonBridge environment resource selection", () => {
     });
     if (response.kind !== "error") throw new Error("Expected missing dependencies.");
     expect(response.message).toContain(
-      "cannot open this source with Polars. Missing or incompatible packages: fastexcel>=0.20.2,<1."
+      "cannot open this source with Polars. Missing or incompatible packages: fastexcel>=0.20.2."
     );
     expect(response.message).not.toContain("openpyxl");
     expect(internals.lastMissingDependencies).toMatchObject({
-      requirements: ["fastexcel>=0.20.2,<1"]
+      requirements: ["fastexcel>=0.20.2"]
     });
   });
 
@@ -387,7 +387,7 @@ describe("PythonBridge environment resource selection", () => {
         .mockResolvedValueOnce(other);
       const pendingProbe = deferred<pythonEnvironment.DependencyProbe>();
       vi.mocked(pythonEnvironment.probeDependencies).mockImplementation(async (target) =>
-        target === selected ? pendingProbe.promise : { missing: ["duckdb>=1.5.4,<3"] }
+        target === selected ? pendingProbe.promise : { missing: ["duckdb>=1.5.4"] }
       );
 
       const first = internals.prepareRequest(openSessionRequest(remoteSourceAt("/data/first.csv")));
@@ -397,7 +397,7 @@ describe("PythonBridge environment resource selection", () => {
         backend: "duckdb",
         mode: "viewing"
       });
-      pendingProbe.resolve({ missing: ["polars>=1.35.2,!=1.44.0,<2"] });
+      pendingProbe.resolve({ missing: ["polars>=1.35.2,!=1.44.0"] });
       const response = await first;
 
       expect(second).toMatchObject({ kind: "error", message: expect.stringContaining(other.executable) });
@@ -406,7 +406,7 @@ describe("PythonBridge environment resource selection", () => {
       expect(response.message).toContain(`Python ${selected.version} at "${selected.executable}"`);
       expect(response.message).toContain(reason);
       expect(response.message).toContain(
-        "cannot open this source with Polars. Missing or incompatible packages: polars>=1.35.2,!=1.44.0,<2."
+        "cannot open this source with Polars. Missing or incompatible packages: polars>=1.35.2,!=1.44.0."
       );
       expect(response.message).toContain("Command Palette");
       expect(response.message).toContain("Open Wrangler: Change Runtime");
@@ -415,7 +415,7 @@ describe("PythonBridge environment resource selection", () => {
       expect(response.message).not.toContain("DuckDB");
       expect(internals.lastMissingDependencies).toMatchObject({
         environment: selected,
-        requirements: ["polars>=1.35.2,!=1.44.0,<2"]
+        requirements: ["polars>=1.35.2,!=1.44.0"]
       });
       expect(internals.spawnProcess).not.toHaveBeenCalled();
     }

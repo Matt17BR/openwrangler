@@ -385,10 +385,10 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
             _fail(code)
         constraints = f"=={exact}"
     else:
-        if minimum_version is None or maximum_version is None or minimum_version >= maximum_version:
+        if minimum_version is None or (maximum_version is not None and minimum_version >= maximum_version):
             _fail(code)
-        assert minimum is not None and maximum is not None
-        constraints = f">={minimum},<{maximum}"
+        assert minimum is not None
+        constraints = f">={minimum},<{maximum}" if maximum is not None else f">={minimum}"
     try:
         requirement = _pep440_requirement(install_spec)
         expected_specifier = _pep440_specifier(constraints)
@@ -405,7 +405,7 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
         if requirement.specifier != expected_specifier:
             _fail(code)
     else:
-        assert minimum_version is not None and maximum_version is not None
+        assert minimum_version is not None
         actual_specifiers = set(requirement.specifier)
         envelope_specifiers = set(expected_specifier)
         exclusions = actual_specifiers - envelope_specifiers
@@ -423,7 +423,8 @@ def _normalize_dependency(value: Any, *, code: str, for_probe: bool = False) -> 
                 or excluded_version.is_prerelease
                 or excluded_version.is_devrelease
                 or excluded_version.local is not None
-                or not minimum_version < excluded_version < maximum_version
+                or excluded_version <= minimum_version
+                or (maximum_version is not None and excluded_version >= maximum_version)
             ):
                 _fail(code)
     return normalized

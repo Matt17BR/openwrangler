@@ -6,18 +6,18 @@ build-backend = "setuptools.build_meta"
 name = "openwrangler-runtime"
 dynamic = ["version"]
 description = "Runtime backend for the Open Wrangler VS Code extension."
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.10"
 dependencies = [
   # BEGIN GENERATED PYTHON RUNTIME DEPENDENCIES
-  "polars>=1.35.2,!=1.44.0,<2",
-  "duckdb>=1.5.4,<3",
-  "pytz>=2026.3.post1,<2027",
-  "pandas>=2.3.3,<4",
-  "pyarrow>=25,<26",
-  "openpyxl>=3.1.5,<4",
-  "xlrd>=2.0.2,<3",
+  "polars>=1.35.2,!=1.44.0",
+  "duckdb>=1.5.4",
+  "pytz>=2026.3.post1",
+  "pandas>=2.3.3",
+  "pyarrow>=25",
+  "openpyxl>=3.1.5",
+  "xlrd>=2.0.2",
   "ipython>=8.39.0,<9; python_version < '3.11'",
-  "ipython>=9.15.0,<10; python_version >= '3.11'",
+  "ipython>=9.15.0; python_version >= '3.11'",
   # END GENERATED PYTHON RUNTIME DEPENDENCIES
 ]
 
@@ -30,7 +30,7 @@ dev = [
   "nbformat",
   "ipykernel",
   # BEGIN GENERATED PYTHON OPTIONAL RUNTIME DEPENDENCIES
-  "fastexcel>=0.20.2,<1",
+  "fastexcel>=0.20.2",
   # END GENERATED PYTHON OPTIONAL RUNTIME DEPENDENCIES
   "tornado>=6.5.7",
   "ruff",

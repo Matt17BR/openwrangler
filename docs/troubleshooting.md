@@ -27,7 +27,7 @@ configured executable is unavailable, or a different environment is selected tha
 
 **Likely cause.** `openWrangler.pythonPath` overrides automatic selection when it is set. Otherwise, Open Wrangler
 uses the environment selected by the VS Code Python extension and then tries a supported system interpreter. The
-interpreter must be Python 3.10 through 3.14 and must be available where the extension host is running.
+interpreter must be Python 3.10 or newer and must be available where the extension host is running.
 
 **Safe recovery.** Use one of these paths, then retry the source:
 

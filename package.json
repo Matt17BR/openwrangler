@@ -1428,7 +1428,7 @@
         "openWrangler.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Optional Python 3.10-3.14 executable override. When empty, Open Wrangler uses the selected Python extension environment, then a system interpreter."
+          "description": "Optional Python 3.10 or newer executable override. When empty, Open Wrangler uses the selected Python extension environment, then a system interpreter."
         },
         "openWrangler.rscriptPath": {
           "type": "string",

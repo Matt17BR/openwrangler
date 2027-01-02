@@ -102,6 +102,7 @@ describe("Python environment API broker", () => {
           ' -3.14-64        "C:\\Program Files\\Python314\\python.exe" *',
           " -V:PythonCore/3.12-arm64 C:\\Users\\user\\Python312\\python.exe",
           " -3.15-64        C:\\Python315\\python.exe",
+          " -3.9-64         C:\\Python39\\python.exe",
           " -3.11-64        relative\\python.exe",
           " -3.10-64        C:\\Python310\\python.cmd",
           " -V:3.13t        C:\\Python313t\\python.exe",
@@ -109,6 +110,7 @@ describe("Python environment API broker", () => {
         ].join("\r\n")
       )
     ).toEqual([
+      "C:\\Python315\\python.exe",
       "C:\\Program Files\\Python314\\python.exe",
       "C:\\Python313t\\python.exe",
       "C:\\Users\\user\\Python312\\python.exe"
