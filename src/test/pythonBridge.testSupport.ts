@@ -228,6 +228,10 @@ export interface RawBridgeInternals {
   trimInactiveScopes(): void;
 }
 
+export function bridgeInternals(bridge: PythonBridge): RawBridgeInternals {
+  return bridge as unknown as RawBridgeInternals;
+}
+
 export function createDependencyProbeRegistry(raw: RawBridgeInternals): PythonDependencyProbeRegistry {
   return new PythonDependencyProbeRegistry(
     (packageEnvironmentKey) => raw.disposed || raw.dependencyMutations.has(packageEnvironmentKey),
@@ -332,6 +336,7 @@ export class LifecycleChildProcess extends EventEmitter {
 
 export function createLifecycleHarness(): {
   bridge: PythonBridge;
+  raw: RawBridgeInternals;
   internals: LifecycleBridgeInternals;
   process: LifecycleChildProcess;
   configurationSubscription: { dispose: ReturnType<typeof vi.fn> };
@@ -428,6 +433,7 @@ export function createLifecycleHarness(): {
   };
   return {
     bridge,
+    raw,
     internals,
     process,
     configurationSubscription,
@@ -491,6 +497,7 @@ export interface TestProgressWindow {
 
 export function createEnvironmentHarness(options: { disposed?: boolean } = {}): {
   bridge: PythonBridge;
+  raw: RawBridgeInternals;
   context: vscode.ExtensionContext;
   internals: EnvironmentBridgeInternals;
 } {
@@ -565,7 +572,7 @@ export function createEnvironmentHarness(options: { disposed?: boolean } = {}): 
       return raw.startProcess(raw.runtimeSlot(desired.selection.key), epoch, desired);
     }
   };
-  return { bridge, context, internals };
+  return { bridge, raw, context, internals };
 }
 
 export function createDependencyHarness(execute: () => Promise<unknown> = async () => undefined): {

@@ -15,7 +15,6 @@ import {
 import * as pythonEnvironment from "../extension/pythonEnvironment";
 import {
   LifecycleChildProcess,
-  type RawBridgeInternals,
   TEST_DEPENDENCY_TOKEN,
   TEST_EXECUTABLE_IDENTITY,
   TEST_PACKAGE_ROOT_IDENTITY,
@@ -120,8 +119,7 @@ describe("PythonBridge dependency guard recovery", () => {
 
   it("shares only an in-flight exact status check and never caches a clean result", async () => {
     const status = deferred<DependencyGuardStatus>();
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
     vi.mocked(startDependencyGuardStatus).mockImplementationOnce((environment) =>
@@ -156,8 +154,7 @@ describe("PythonBridge dependency guard recovery", () => {
   it("unrefs an active ordinary status during shutdown without killing or awaiting it", async () => {
     const controlled = controlledDependencyGuardCommand<DependencyGuardStatus>("status", environment.executable);
     vi.mocked(startDependencyGuardStatus).mockReturnValueOnce(controlled.command);
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
 
@@ -186,8 +183,7 @@ describe("PythonBridge dependency guard recovery", () => {
   it("unrefs the exact status owner when close races shutdown and then removes it on completion", async () => {
     const controlled = controlledDependencyGuardCommand<DependencyGuardStatus>("status", environment.executable);
     vi.mocked(startDependencyGuardStatus).mockReturnValueOnce(controlled.command);
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
 
@@ -234,8 +230,7 @@ describe("PythonBridge dependency guard recovery", () => {
   it("retains a timed-out status owner until its authoritative late close", async () => {
     const controlled = controlledDependencyGuardCommand<DependencyGuardStatus>("status", environment.executable);
     vi.mocked(startDependencyGuardStatus).mockReturnValueOnce(controlled.command);
-    const { bridge } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw } = createEnvironmentHarness();
     const status = raw.dependencyGuardStatusForEnvironment(environment);
     expect(raw.activeDependencyGuardCommands?.size).toBe(1);
 
@@ -258,8 +253,7 @@ describe("PythonBridge dependency guard recovery", () => {
     });
     const controlled = controlledDependencyGuardCommand<DependencyGuardStatus>("status", environment.executable, unref);
     vi.mocked(startDependencyGuardStatus).mockReturnValueOnce(controlled.command);
-    const { bridge } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw } = createEnvironmentHarness();
     const status = raw.dependencyGuardStatusForEnvironment(environment);
 
     expect(() => controlled.command.unref()).toThrow(detachFailure);
@@ -324,8 +318,7 @@ describe("PythonBridge dependency guard recovery", () => {
   });
 
   it("lets an exact clean status clear a matching retained token", async () => {
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({ missing: [] });
     raw.markDependencyEnvironmentUncertain(environment, TEST_DEPENDENCY_TOKEN, new Error("validation failed"));
@@ -338,8 +331,7 @@ describe("PythonBridge dependency guard recovery", () => {
   });
 
   it("blocks a dirty journal without exposing its exact recovery token", async () => {
-    const { bridge, internals } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals } = createEnvironmentHarness();
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(startDependencyGuardStatus).mockImplementation((environment) =>
       ownedDependencyGuardCommand<DependencyGuardStatus>(
@@ -446,8 +438,7 @@ describe("PythonBridge dependency guard recovery", () => {
   });
 
   it("bounds retained uncertainty while preserving recently refreshed identities", () => {
-    const { bridge } = createEnvironmentHarness();
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { raw } = createEnvironmentHarness();
     const environments = Array.from({ length: 130 }, (_, index): TestPythonEnvironment => {
       const executable = testPythonExecutablePath(`/env-${index}/bin/python`);
       return {

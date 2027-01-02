@@ -19,7 +19,6 @@ import {
   type DependencyBridgeInternals,
   LifecycleChildProcess,
   ManualCancellation,
-  type RawBridgeInternals,
   TEST_DEPENDENCY_REQUIREMENTS,
   TEST_DEPENDENCY_TOKEN,
   TEST_EXECUTABLE_IDENTITY,
@@ -1252,8 +1251,7 @@ describe("PythonBridge dependency installation", () => {
 
   it("invalidates every current scope still using the interpreter mutated by a stale pip target", async () => {
     const execution = deferred<void>();
-    const { bridge, internals, launchDependencyInstall } = createDependencyHarness(() => execution.promise);
-    const raw = bridge as unknown as RawBridgeInternals;
+    const { bridge, raw, internals, launchDependencyInstall } = createDependencyHarness(() => execution.promise);
     const sharedEnvironment = missingDependencies().environment;
     const sharedSelection = testEnvironmentSelection("shared-second-scope", sharedEnvironment);
     const sharedRuntime = testRuntimeSlot("shared-second-scope", undefined, {
