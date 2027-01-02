@@ -20,6 +20,8 @@ interface ActiveFilterBarProps {
   retainVisible?: boolean;
   canPromoteFilters?: boolean;
   canPromoteSort?: boolean;
+  promoteFiltersTitle?: string;
+  promoteSortTitle?: string;
   requestLifecycle?: FilterBarRequestLifecycle;
   onApply(model: FilterModel): string | undefined;
   onUndo(): string | undefined;
@@ -51,6 +53,8 @@ export function ActiveFilterBar({
   retainVisible = false,
   canPromoteFilters = true,
   canPromoteSort = true,
+  promoteFiltersTitle,
+  promoteSortTitle,
   requestLifecycle,
   onApply,
   onUndo,
@@ -163,7 +167,7 @@ export function ActiveFilterBar({
               className="secondaryButton"
               data-view-filter-promote="filterRows"
               disabled={disabled || !canPromoteFilters || activeFilters.length === 0}
-              title="Add a Filter rows cleaning step from the active viewing filters."
+              title={promoteFiltersTitle ?? "Add a Filter rows cleaning step from the active viewing filters."}
               onClick={() => onPromoteFilters()}
             >
               <span className="codicon codicon-add" aria-hidden="true" /> Promote filters
@@ -175,7 +179,7 @@ export function ActiveFilterBar({
               className="secondaryButton"
               data-view-filter-promote="sortRows"
               disabled={disabled || !canPromoteSort || activeSort.length === 0}
-              title="Add a Sort rows cleaning step from the active viewing sort."
+              title={promoteSortTitle ?? "Add a Sort rows cleaning step from the active viewing sort."}
               onClick={() => onPromoteSort()}
             >
               <span className="codicon codicon-add" aria-hidden="true" /> Promote sort

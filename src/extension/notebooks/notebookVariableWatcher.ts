@@ -3,9 +3,9 @@ import * as vscode from "vscode";
 const DEFAULT_DEBOUNCE_MS = 250;
 
 function didCellFinishExecution(change: vscode.NotebookDocumentCellChange): boolean {
-  if (change.executionSummary?.executionOrder !== undefined) return true;
   if (change.executionSummary?.success !== undefined) return true;
-  return change.outputs !== undefined && change.cell.executionSummary?.executionOrder !== undefined;
+  if (change.executionSummary?.executionOrder !== undefined) return true;
+  return false;
 }
 
 /**

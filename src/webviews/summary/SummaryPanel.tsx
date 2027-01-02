@@ -11,6 +11,7 @@ import type {
 } from "../../shared/protocol";
 import { formatSessionRowCount, supportsAnalyticsCapability } from "../../shared/protocol";
 import { canStartOperation, supportsOperation } from "../../shared/operations";
+import { canRequestLiveSessionMode } from "../../shared/sessionMode";
 import type { ColumnFilter, FilterModel } from "../../shared/filterModel";
 import {
   countViewColumnNames,
@@ -447,14 +448,16 @@ function SelectedColumnSummary({
             }
           />
 
-          {onQuickTransform && !filtersDisabled && canStartOperation(metadata) && (
-            <QuickTransformActions
-              metadata={metadata}
-              schema={schema}
-              summary={summary}
-              onQuickTransform={onQuickTransform}
-            />
-          )}
+          {onQuickTransform &&
+            !filtersDisabled &&
+            (canStartOperation(metadata) || canRequestLiveSessionMode(metadata, "editing")) && (
+              <QuickTransformActions
+                metadata={metadata}
+                schema={schema}
+                summary={summary}
+                onQuickTransform={onQuickTransform}
+              />
+            )}
         </>
       )}
     </>

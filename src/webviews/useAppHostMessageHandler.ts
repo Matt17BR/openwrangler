@@ -56,6 +56,7 @@ import {
   type QueuedOperationIntent,
   type QueuedStepSelection,
   type RendererSynchronizationMessage,
+  type SourceRefreshedNotice,
   type ViewSortActionTarget
 } from "./appState";
 import { vscode } from "./vscodeApi";
@@ -154,6 +155,8 @@ interface AppHostMessageHandlerDependencies {
   >;
   setSourceFileChangedSessionId: Dispatch<SetStateAction<string | undefined>>;
   setNotebookVariableStaleSessionId: Dispatch<SetStateAction<string | undefined>>;
+  setSourceRefreshedNotice: Dispatch<SetStateAction<SourceRefreshedNotice | undefined>>;
+  setAutoRefreshPaused: Dispatch<SetStateAction<boolean>>;
   setSavedFilePlanNotice: Dispatch<SetStateAction<{ sessionId: string; stepCount: number } | undefined>>;
   setQueuedOperationIntent: Dispatch<SetStateAction<QueuedOperationIntent | undefined>>;
   setQueuedStepSelection: Dispatch<SetStateAction<QueuedStepSelection | undefined>>;
@@ -258,6 +261,8 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
         setExcelSheets,
         setSourceFileChangedSessionId,
         setNotebookVariableStaleSessionId,
+        setSourceRefreshedNotice,
+        setAutoRefreshPaused,
         setSavedFilePlanNotice,
         setQueuedOperationIntent,
         setQueuedStepSelection,
@@ -345,6 +350,14 @@ export function useAppHostMessageHandler(deps: AppHostMessageHandlerDependencies
       }
       if (decoded.kind === "notebookVariableStale") {
         setNotebookVariableStaleSessionId(decoded.stale ? decoded.sessionId : undefined);
+        return;
+      }
+      if (decoded.kind === "sourceRefreshed") {
+        setSourceRefreshedNotice(decoded.notice);
+        return;
+      }
+      if (decoded.kind === "autoRefreshState") {
+        setAutoRefreshPaused(decoded.paused);
         return;
       }
       if (decoded.kind === "savedFilePlanAvailable") {

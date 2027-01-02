@@ -71,6 +71,7 @@ export type WebviewRequest =
   | { kind: "dismissSourceFileChanged" }
   | { kind: "reloadNotebookVariable" }
   | { kind: "dismissNotebookVariableStale" }
+  | { kind: "setAutoRefreshPaused"; paused: boolean }
   | { kind: "restoreSavedFilePlan" }
   | { kind: "dismissSavedFilePlan" }
   | { kind: "changeBackend" }
@@ -325,6 +326,11 @@ export function decodeWebviewMessage(
     message.kind === "dismissSavedFilePlan"
   ) {
     return hasExactKeys(message, ["kind"]) ? { kind: message.kind } : undefined;
+  }
+  if (message.kind === "setAutoRefreshPaused") {
+    return hasExactKeys(message, ["kind", "paused"]) && typeof message.paused === "boolean"
+      ? { kind: "setAutoRefreshPaused", paused: message.paused }
+      : undefined;
   }
   if (message.kind === "changeBackend") {
     return hasExactKeys(message, ["kind"]) ? { kind: "changeBackend" } : undefined;

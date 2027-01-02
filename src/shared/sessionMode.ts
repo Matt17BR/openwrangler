@@ -15,6 +15,7 @@ export interface SessionModeAction {
 }
 
 export function isLiveSessionModeSwitchSource(metadata: SessionMetadata): boolean {
+  if (metadata.source.kind === "file") return !isReadOnlySource(metadata.source);
   if (metadata.source.kind === "notebookVariable") return metadata.capabilities.notebookInsert;
   return (
     metadata.source.kind === "rInteractiveVariable" &&

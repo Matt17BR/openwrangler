@@ -19,7 +19,8 @@ import {
 } from "../shared/filterModel";
 import type { SerializedGridViewState } from "../shared/viewState";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
-import { canStartOperation, operationTitle } from "../shared/operations";
+import { canStartOperation, operationTitle, supportsOperation } from "../shared/operations";
+import { canRequestLiveSessionMode, cleaningUnavailableReason } from "../shared/sessionMode";
 import { gridColumnOrderDiffersFromSchema } from "../shared/gridColumns";
 import { ActiveFilterBar, type FilterBarRequestLifecycle } from "./filters/ActiveFilterBar";
 import type { PromotedViewKind } from "./filters/viewPromotion";
@@ -54,6 +55,7 @@ import {
   SessionActivityOverlay,
   SessionEmptyState,
   SourceFileChangedBanner,
+  SourceRefreshedPill,
   TerminalOpenErrorView
 } from "./AppBanners";
 import { canRestoreFocusTo, readWebviewConfig, scheduleWebviewFocusRestoration } from "./appWebviewConfig";
@@ -71,9 +73,11 @@ import type {
   DiffBeforeState,
   ForegroundError,
   MutationSnapshot,
+  OperationIntent,
   PendingPageRequest,
   QueuedOperationIntent,
-  QueuedStepSelection
+  QueuedStepSelection,
+  SourceRefreshedNotice
 } from "./appState";
 import { useOperationDialogLifecycle } from "./operationDialogLifecycle";
 import { useImportOptionsLifecycle } from "./importOptionsLifecycle";
@@ -128,9 +132,17 @@ export function App() {
   >();
   const [sourceFileChangedSessionId, setSourceFileChangedSessionId] = useState<string | undefined>();
   const [notebookVariableStaleSessionId, setNotebookVariableStaleSessionId] = useState<string | undefined>();
+  const [sourceRefreshedNotice, setSourceRefreshedNotice] = useState<SourceRefreshedNotice | undefined>();
+  const [autoRefreshPaused, setAutoRefreshPaused] = useState(false);
   const [savedFilePlanNotice, setSavedFilePlanNotice] = useState<
     { sessionId: string; stepCount: number } | undefined
   >();
+  const pendingPromoteActionRef = useRef<
+    | { kind: "operation"; intent: OperationIntent }
+    | { kind: "promoteView"; viewKind: PromotedViewKind }
+    | { kind: "stageHealthStep"; step: Parameters<typeof stageHealthStep>[0] }
+    | undefined
+  >(undefined);
   const [queuedStepSelection, setQueuedStepSelection] = useState<QueuedStepSelection | undefined>();
   const [queuedOperationIntent, setQueuedOperationIntent] = useState<QueuedOperationIntent | undefined>();
   const [runtimeDependencyInstallPending, setRuntimeDependencyInstallPending] = useState(false);
@@ -734,6 +746,8 @@ export function App() {
     setExcelSheets,
     setSourceFileChangedSessionId,
     setNotebookVariableStaleSessionId,
+    setSourceRefreshedNotice,
+    setAutoRefreshPaused,
     setSavedFilePlanNotice,
     setQueuedOperationIntent,
     setQueuedStepSelection,
@@ -783,13 +797,97 @@ export function App() {
     else if (summaryPanelView === "health" && !dataHealthSupported) selectSidePanelView("column");
   }, [dataHealthSupported, pairAnalysisSupported, selectSidePanelView, summaryPanelView]);
 
+  const canPromoteFromViewing =
+    metadata !== undefined &&
+    metadata.mode === "viewing" &&
+    canRequestLiveSessionMode(metadata, "editing") &&
+    !copiedPlanPending &&
+    !sessionModeChangePending;
+
+  const requestOperationOrPromote = useCallback(
+    (intent: OperationIntent) => {
+      const current = metadataRef.current;
+      if (current && current.mode === "viewing" && canRequestLiveSessionMode(current, "editing")) {
+        pendingPromoteActionRef.current = { kind: "operation", intent };
+        requestSessionModeChange(
+          "editing",
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        );
+        return;
+      }
+      requestOperationIntent(intent);
+    },
+    [metadataRef, requestOperationIntent, requestSessionModeChange]
+  );
+
+  const promoteViewQueryOrSwitch = useCallback(
+    (kind: PromotedViewKind) => {
+      const current = metadataRef.current;
+      if (current && current.mode === "viewing" && canRequestLiveSessionMode(current, "editing")) {
+        pendingPromoteActionRef.current = { kind: "promoteView", viewKind: kind };
+        requestSessionModeChange(
+          "editing",
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        );
+        return;
+      }
+      promoteViewQuery(kind);
+    },
+    [metadataRef, promoteViewQuery, requestSessionModeChange]
+  );
+
+  const stageHealthStepOrPromote = useCallback(
+    (step: Parameters<typeof stageHealthStep>[0]) => {
+      const current = metadataRef.current;
+      if (current && current.mode === "viewing" && canRequestLiveSessionMode(current, "editing")) {
+        pendingPromoteActionRef.current = { kind: "stageHealthStep", step };
+        requestSessionModeChange(
+          "editing",
+          document.activeElement instanceof HTMLElement ? document.activeElement : null
+        );
+        return;
+      }
+      stageHealthStep(step);
+    },
+    [metadataRef, requestSessionModeChange, stageHealthStep]
+  );
+
+  useEffect(() => {
+    const pending = pendingPromoteActionRef.current;
+    if (!pending) return;
+    if (metadata?.mode === "editing") {
+      pendingPromoteActionRef.current = undefined;
+      if (pending.kind === "operation") requestOperationIntent(pending.intent);
+      else if (pending.kind === "promoteView") promoteViewQuery(pending.viewKind);
+      else stageHealthStep(pending.step);
+      return;
+    }
+    if (!sessionModeChangePending) {
+      pendingPromoteActionRef.current = undefined;
+    }
+  }, [
+    metadata?.mode,
+    metadata?.revision,
+    metadata?.sessionId,
+    promoteViewQuery,
+    requestOperationIntent,
+    sessionModeChangePending,
+    stageHealthStep
+  ]);
+
+  useEffect(() => {
+    if (!sourceRefreshedNotice || autoRefreshPaused) return;
+    const timer = window.setTimeout(() => setSourceRefreshedNotice(undefined), 8_000);
+    return () => window.clearTimeout(timer);
+  }, [autoRefreshPaused, sourceRefreshedNotice]);
+
   const healthStagingDisabledReason = !metadata
     ? "Loading dataframe..."
-    : metadata.mode !== "editing"
-      ? "Switch to editing mode to stage a draft step."
+    : metadata.mode !== "editing" && !canPromoteFromViewing
+      ? cleaningUnavailableReason(metadata)
       : copiedPlanPending
         ? "Keep or discard the copied plan before changing steps."
-        : loading || mutationPending || projectionLoading || importOptionsPending
+        : loading || mutationPending || projectionLoading || importOptionsPending || sessionModeChangePending
           ? "Wait for the current request to finish before staging a draft step."
           : metadata.draftStep !== undefined
             ? "Apply or discard the current draft before staging another step."
@@ -1071,6 +1169,7 @@ export function App() {
             sourceLabel={metadata.source.label}
             disabled={loading || mutationPending || importOptionsPending}
             onRefresh={() => {
+              flushGridViewState();
               setNotebookVariableStaleSessionId(undefined);
               vscode.postMessage({ kind: "reloadNotebookVariable" });
             }}
@@ -1080,6 +1179,20 @@ export function App() {
             }}
           />
         )}
+        {metadata &&
+          (sourceRefreshedNotice?.sessionId === metadata.sessionId ||
+            (autoRefreshPaused &&
+              (metadata.source.kind === "file" || metadata.source.kind === "notebookVariable"))) && (
+            <SourceRefreshedPill
+              notice={sourceRefreshedNotice?.sessionId === metadata.sessionId ? sourceRefreshedNotice : undefined}
+              autoRefreshPaused={autoRefreshPaused}
+              onToggleAutoRefresh={(paused) => {
+                setAutoRefreshPaused(paused);
+                vscode.postMessage({ kind: "setAutoRefreshPaused", paused });
+              }}
+              onDismiss={() => setSourceRefreshedNotice(undefined)}
+            />
+          )}
         {metadata && savedFilePlanNotice && savedFilePlanNotice.sessionId === metadata.sessionId && (
           <SavedFilePlanBanner
             stepCount={savedFilePlanNotice.stepCount}
@@ -1141,7 +1254,9 @@ export function App() {
               onColumnOrderChange={columnLayoutControlsEnabled ? updateGridColumnOrder : undefined}
               onPinnedColumnIdsChange={columnLayoutControlsEnabled ? updatePinnedColumnIds : undefined}
               onCommitColumnOrder={
-                metadata && !inspectionMode && !copiedPlanPending ? commitGridColumnOrder : undefined
+                metadata && metadata.mode === "editing" && !inspectionMode && !copiedPlanPending
+                  ? commitGridColumnOrder
+                  : undefined
               }
               canCommitColumnOrder={canCommitColumnOrder}
               onSelectColumn={requestColumnReveal}
@@ -1173,13 +1288,35 @@ export function App() {
                 paused={inspectionMode}
                 canUndo={confirmedFilterHistory.entries.length > 0}
                 retainVisible={hasActiveViewQuery(metadata.filterModel)}
-                canPromoteFilters={canStartOperation(metadata, "filterRows") && !copiedPlanPending}
-                canPromoteSort={canStartOperation(metadata, "sortRows") && !copiedPlanPending}
+                canPromoteFilters={
+                  (canStartOperation(metadata, "filterRows") ||
+                    (canPromoteFromViewing && supportsOperation(metadata.capabilities, "filterRows"))) &&
+                  !copiedPlanPending
+                }
+                canPromoteSort={
+                  (canStartOperation(metadata, "sortRows") ||
+                    (canPromoteFromViewing && supportsOperation(metadata.capabilities, "sortRows"))) &&
+                  !copiedPlanPending
+                }
+                promoteFiltersTitle={
+                  canPromoteFromViewing
+                    ? "Switch to Editing and add a Filter rows cleaning step from the active viewing filters."
+                    : metadata.mode !== "editing"
+                      ? cleaningUnavailableReason(metadata)
+                      : undefined
+                }
+                promoteSortTitle={
+                  canPromoteFromViewing
+                    ? "Switch to Editing and add a Sort rows cleaning step from the active viewing sort."
+                    : metadata.mode !== "editing"
+                      ? cleaningUnavailableReason(metadata)
+                      : undefined
+                }
                 requestLifecycle={pageRequestLifecycle}
                 onApply={applyFilters}
                 onUndo={undoLatestFilter}
-                onPromoteFilters={() => promoteViewQuery("filterRows")}
-                onPromoteSort={() => promoteViewQuery("sortRows")}
+                onPromoteFilters={() => promoteViewQueryOrSwitch("filterRows")}
+                onPromoteSort={() => promoteViewQueryOrSwitch("sortRows")}
               />
             )}
             {loading && !runtimeDependencyInstallPending && displayMetadata && displayPage && (
@@ -1282,7 +1419,11 @@ export function App() {
                   if (inspectionMode || !filterSupported) return;
                   applyFilters(replaceViewColumnFilter(filterModelRef.current, filter));
                 }}
-                onRequestOperationIntent={inspectionMode ? undefined : (intent) => requestOperationIntent(intent)}
+                onRequestOperationIntent={
+                  inspectionMode || (metadata && metadata.mode !== "editing" && !canPromoteFromViewing)
+                    ? undefined
+                    : requestOperationOrPromote
+                }
                 onApplyProfileFilter={(filter) => {
                   if (inspectionMode || !filterSupported) return;
                   setFilterPanelTarget((current) => ({ ...current, column: filter.column }));
@@ -1374,7 +1515,7 @@ export function App() {
                   if (compareColumnPair) requestPairAnalysis(compareColumnPair, 1);
                 }}
                 onScanDataHealth={() => requestDataHealth(1)}
-                onStageHealthStep={stageHealthStep}
+                onStageHealthStep={stageHealthStepOrPromote}
                 onProfileValueModeChange={setProfileValueMode}
                 onShowMoreValues={
                   filterSupported && columnValuesSupported && !mutationPending && !importOptionsPending
@@ -1387,7 +1528,7 @@ export function App() {
                 }
                 onApplyFilterModel={applyFilters}
                 onRequestValues={requestValues}
-                onQuickTransform={(operationKind) => requestOperationIntent({ action: "open", operationKind })}
+                onQuickTransform={(operationKind) => requestOperationOrPromote({ action: "open", operationKind })}
               />
             </Suspense>
           )}

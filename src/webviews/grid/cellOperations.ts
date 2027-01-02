@@ -1,5 +1,6 @@
 import type { CellValue, ColumnSchema, JsonScalar, OperationKind, SessionMetadata } from "../../shared/protocol";
 import { supportsOperation } from "../../shared/operations";
+import { canRequestLiveSessionMode, cleaningUnavailableReason } from "../../shared/sessionMode";
 import type { OperationIntent } from "../appState";
 import { byExampleScalarFromCell } from "../operations/byExampleModel";
 
@@ -69,9 +70,10 @@ export function directCellActions(
 ): DirectCellActions {
   const reference = columnReference(column);
   const missingValue = cell === undefined || cell.isNull || cell.isNaN;
+  const canPromoteToEditing = metadata.mode === "viewing" && canRequestLiveSessionMode(metadata, "editing");
   const editingReason =
     disabledReason ??
-    (metadata.mode !== "editing" ? "Switch to editing mode to apply a cleaning operation." : undefined);
+    (metadata.mode !== "editing" && !canPromoteToEditing ? cleaningUnavailableReason(metadata) : undefined);
 
   const replaceKind: OperationKind = column.type === "string" ? "findReplace" : "replaceMatches";
   const replaceDisabledReason =

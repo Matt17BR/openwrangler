@@ -234,7 +234,7 @@ export function useAppCleaningActions({
         return;
       }
       if (currentMetadata.mode !== "editing") {
-        setForegroundError({ message: "Switch to Editing before dropping a file to append or join rows." });
+        setForegroundError({ message: cleaningUnavailableReason(currentMetadata) });
         return;
       }
       const availableKinds = (["appendFile", "joinTables"] as const).filter((kind) =>

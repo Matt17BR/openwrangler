@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
-import type { OpenSessionRequest, SessionMetadata, SessionMode, SessionSource } from "../shared/protocol";
+import {
+  isReadOnlySource,
+  type OpenSessionRequest,
+  type SessionMetadata,
+  type SessionMode,
+  type SessionSource
+} from "../shared/protocol";
 import { isRemoteSource } from "../shared/protocol";
 import { canRequestLiveSessionMode } from "../shared/sessionMode";
 import { isSoleOpenNotebookDocument } from "./notebooks/notebookProvenance";
@@ -84,6 +90,9 @@ export function normalizeSessionOrigin(origin: BridgeSessionOrigin | undefined):
 
 export function canReopenLiveSessionInMode(session: LiveEditingSession, target: SessionMode): boolean {
   if (!canRequestLiveSessionMode(session.metadata, target)) return false;
+  if (session.openRequest.source.kind === "file") {
+    return !isReadOnlySource(session.openRequest.source);
+  }
   if (session.openRequest.source.kind === "notebookVariable") {
     return session.origin?.kind === "notebook";
   }

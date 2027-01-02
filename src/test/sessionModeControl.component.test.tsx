@@ -90,34 +90,62 @@ describe("SessionModeControl", () => {
     expect(screen.getByText(/Discard the current draft, then undo the applied step/u)).toBeVisible();
   });
 
-  it("does not advertise unavailable mode switches for ordinary editing sources", () => {
-    const sources: SessionMetadata["source"][] = [
-      { kind: "file", label: "orders.csv", path: "/workspace/orders.csv" },
-      {
-        kind: "documentVariable",
-        label: "orders",
-        variableName: "orders",
-        uri: "file:///workspace/orders.R"
-      }
-    ];
+  it("offers Viewing <-> Editing switching for editable file sources", () => {
+    const fileSource: SessionMetadata["source"] = {
+      kind: "file",
+      label: "orders.csv",
+      path: "/workspace/orders.csv"
+    };
+    const onSwitch = vi.fn();
+    const { rerender } = render(
+      <SessionModeControl
+        metadata={{ ...metadata, mode: "viewing", source: fileSource }}
+        busy={false}
+        onSwitch={onSwitch}
+      />
+    );
 
-    for (const source of sources) {
-      const view = render(
-        <SessionModeControl
-          metadata={{ ...metadata, mode: "editing", source, steps: [appliedStep], draftStep: appliedStep }}
-          busy={false}
-          onSwitch={() => undefined}
-        />
-      );
+    const toEditing = screen.getByRole("button", { name: "Switch to Editing" });
+    fireEvent.click(toEditing);
+    expect(onSwitch).toHaveBeenCalledWith("editing", toEditing);
 
-      expect(screen.queryByRole("button", { name: /Switch to/iu })).toBeNull();
-      fireEvent.click(screen.getByText("editing").closest("summary")!);
-      expect(
-        screen.getByText("Editing builds a separate cleaning plan. Open Wrangler keeps the source unchanged.")
-      ).toBeVisible();
-      expect(screen.queryByText(/Switch to Viewing|Discard the current draft|undo the applied step/iu)).toBeNull();
-      view.unmount();
-    }
+    rerender(
+      <SessionModeControl
+        metadata={{ ...metadata, mode: "editing", source: fileSource, steps: [appliedStep], draftStep: appliedStep }}
+        busy={false}
+        onSwitch={onSwitch}
+      />
+    );
+    const blockedViewing = screen.getByRole("button", { name: "Switch to Viewing" });
+    expect(blockedViewing).toBeDisabled();
+    expect(blockedViewing).toHaveAttribute(
+      "title",
+      "Discard the current draft, then undo the applied step before switching to Viewing."
+    );
+  });
+
+  it("does not advertise unavailable mode switches for non-switchable document variables", () => {
+    const source: SessionMetadata["source"] = {
+      kind: "documentVariable",
+      label: "orders",
+      variableName: "orders",
+      uri: "file:///workspace/orders.R"
+    };
+
+    render(
+      <SessionModeControl
+        metadata={{ ...metadata, mode: "editing", source, steps: [appliedStep], draftStep: appliedStep }}
+        busy={false}
+        onSwitch={() => undefined}
+      />
+    );
+
+    expect(screen.queryByRole("button", { name: /Switch to/iu })).toBeNull();
+    fireEvent.click(screen.getByText("editing").closest("summary")!);
+    expect(
+      screen.getByText("Editing builds a separate cleaning plan. Open Wrangler keeps the source unchanged.")
+    ).toBeVisible();
+    expect(screen.queryByText(/Switch to Viewing|Discard the current draft|undo the applied step/iu)).toBeNull();
   });
 
   it("offers Editing for DuckDB relations and explains viewing mode", () => {
