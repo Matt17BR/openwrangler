@@ -50,9 +50,9 @@ const PYTHON_RUNTIME_DEPENDENCIES: Readonly<Record<PythonRuntimeDependencyId, Re
     pyarrow: Object.freeze({
       importModule: "pyarrow",
       distribution: "pyarrow",
-      installSpec: "pyarrow>=25,<26",
-      minimumVersion: "25",
-      maximumVersionExclusive: "26"
+      installSpec: "pyarrow>=26.0.1,<27",
+      minimumVersion: "26.0.1",
+      maximumVersionExclusive: "27"
     }),
     openpyxl: Object.freeze({
       importModule: "openpyxl",

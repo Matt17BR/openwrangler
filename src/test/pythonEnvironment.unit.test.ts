@@ -60,7 +60,7 @@ describe("Python environment requirements", () => {
     ]);
     expect(requiredDependencies("pandas", parquet).map((item) => item.installSpec)).toEqual([
       "pandas>=2.3.3,<4",
-      "pyarrow>=25,<26"
+      "pyarrow>=26.0.1,<27"
     ]);
     expect(requiredDependencies("pandas", xlsx)).toEqual([
       {
@@ -116,9 +116,9 @@ describe("Python environment requirements", () => {
       {
         importModule: "pyarrow",
         distribution: "pyarrow",
-        installSpec: "pyarrow>=25,<26",
-        minimumVersion: "25",
-        maximumVersionExclusive: "26"
+        installSpec: "pyarrow>=26.0.1,<27",
+        minimumVersion: "26.0.1",
+        maximumVersionExclusive: "27"
       }
     ]);
   });

@@ -72,16 +72,13 @@
       "importModule": "pyarrow",
       "distribution": "pyarrow",
       "exactVersion": null,
-      "minimumVersion": "25",
-      "maximumVersionExclusive": "26",
+      "minimumVersion": "26.0.1",
+      "maximumVersionExclusive": "27",
       "pyprojectGroup": "runtime",
       "qualification": {
         "cohortKind": "major",
         "minimumStatus": "qualified",
-        "qualifiedCases": [
-          { "pythonVersion": "3.12", "version": "25.0.0" },
-          { "pythonVersion": "3.12", "version": "25.0.1" }
-        ]
+        "qualifiedCases": [{ "pythonVersion": "3.12", "version": "26.0.1" }]
       }
     },
     {

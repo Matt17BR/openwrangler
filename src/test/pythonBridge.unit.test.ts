@@ -1200,7 +1200,7 @@ describe("PythonBridge trusted pickle preflight", () => {
     Object.assign(bridge as object, { spawnProcess });
     vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(environment);
     vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValue({
-      missing: ["pandas>=2.3.3,<4", "pyarrow>=25,<26"]
+      missing: ["pandas>=2.3.3,<4", "pyarrow>=26.0.1,<27"]
     });
     const warning = vi.spyOn(vscode.window, "showWarningMessage").mockResolvedValue(undefined);
 
@@ -1211,7 +1211,7 @@ describe("PythonBridge trusted pickle preflight", () => {
         executable: environment.executable,
         version: environment.version,
         source: environment.source,
-        missing: ["pandas>=2.3.3,<4", "pyarrow>=25,<26"]
+        missing: ["pandas>=2.3.3,<4", "pyarrow>=26.0.1,<27"]
       });
       expect(pythonEnvironment.probeDependencies).toHaveBeenCalledWith(
         environment,
@@ -1226,9 +1226,9 @@ describe("PythonBridge trusted pickle preflight", () => {
           {
             importModule: "pyarrow",
             distribution: "pyarrow",
-            installSpec: "pyarrow>=25,<26",
-            minimumVersion: "25",
-            maximumVersionExclusive: "26"
+            installSpec: "pyarrow>=26.0.1,<27",
+            minimumVersion: "26.0.1",
+            maximumVersionExclusive: "27"
           }
         ],
         join("/extension", "python", "openwrangler_runtime", "dependency_guard.py")
@@ -1244,7 +1244,7 @@ describe("PythonBridge trusted pickle preflight", () => {
 
       await expect(bridge.installTrustedPickleDependencies(preflight)).resolves.toBe(false);
       expect(warning).toHaveBeenCalledWith(
-        `Install pandas>=2.3.3,<4, pyarrow>=25,<26 into ${environment.executable}?`,
+        `Install pandas>=2.3.3,<4, pyarrow>=26.0.1,<27 into ${environment.executable}?`,
         { modal: true, detail: "Open Wrangler never installs packages without this confirmation." },
         "Install"
       );
