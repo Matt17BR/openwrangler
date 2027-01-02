@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { link, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
@@ -82,144 +82,22 @@ describe("selected-interpreter PEP 440 dependency probing", () => {
           path.join(process.cwd(), "python", "openwrangler_runtime", "dependency_guard.py")
         );
       const modulePath = path.join(purelib, `${fixture.dependency.importModule}.py`);
-      await writeFile(modulePath, "VALUE = 1\n", "utf8");
       const metadataRoot = path.join(purelib, `${fixture.dependency.importModule}-0.dist-info`);
       await mkdir(metadataRoot);
       const metadataPath = path.join(metadataRoot, "METADATA");
-      const recordPath = path.join(metadataRoot, "RECORD");
-      const ownedRoot = path.join(purelib, "owned-distribution-module");
-      await mkdir(ownedRoot);
-      await writeFile(path.join(ownedRoot, `${fixture.dependency.importModule}.py`), "VALUE = 2\n", "utf8");
       await writeFile(
         metadataPath,
         ["Metadata-Version: 2.1", `Name: ${fixture.dependency.distribution}`, "Version: 1.5.4", ""].join("\n"),
         "utf8"
       );
-      await writeFile(recordPath, `owned-distribution-module/${fixture.dependency.importModule}.py,,\n`, "utf8");
-      await expect(probe([fixture.dependency]), "shadowed import module").resolves.toEqual({
+      await expect(probe([fixture.dependency]), "missing import module").resolves.toEqual({
         missing: [fixture.dependency.installSpec]
       });
-      await writeFile(recordPath, `${fixture.dependency.importModule}.py,,\n`, "utf8");
-      const rejected = { missing: [fixture.dependency.installSpec] };
 
-      await writeFile(modulePath, "__file__ = __file__ + '.moved'\n", "utf8");
-      await expect(probe([fixture.dependency]), "path-changing module").resolves.toEqual(rejected);
       await writeFile(modulePath, "VALUE = 1\n", "utf8");
-
-      if (process.platform === "win32") {
-        await writeFile(
-          modulePath,
-          ["import os", '__file__ = os.path.join(os.path.dirname(__file__), ".", os.path.basename(__file__))', ""].join(
-            "\n"
-          ),
-          "utf8"
-        );
-        await expect(probe([fixture.dependency]), "dot-component module origin").resolves.toEqual(rejected);
-
-        const redundant = path.join(purelib, "origin-redundant");
-        await mkdir(redundant);
-        await writeFile(
-          modulePath,
-          [
-            "import os",
-            `__file__ = os.path.join(os.path.dirname(__file__), ${JSON.stringify(path.basename(redundant))}, "..", os.path.basename(__file__))`,
-            ""
-          ].join("\n"),
-          "utf8"
-        );
-        await expect(probe([fixture.dependency]), "redundant module origin").resolves.toEqual(rejected);
-        await writeFile(modulePath, "VALUE = 1\n", "utf8");
-      }
-      const hardlinkSource = path.join(purelib, "hardlink-source.py");
-      await unlink(modulePath);
-      await writeFile(hardlinkSource, "VALUE = 1\n", "utf8");
-      await link(hardlinkSource, modulePath);
-      await expect(probe([fixture.dependency]), "hard-linked module").resolves.toEqual({
-        missing: []
-      });
-      await unlink(modulePath);
-      await unlink(hardlinkSource);
-      await writeFile(modulePath, "VALUE = 1\n", "utf8");
-
-      if (process.platform !== "win32") {
-        const symlinkSource = path.join(purelib, "symlink-source.py");
-        await unlink(modulePath);
-        await writeFile(symlinkSource, "VALUE = 1\n", "utf8");
-        await symlink(symlinkSource, modulePath);
-        await expect(probe([fixture.dependency]), "symlinked module").resolves.toEqual(rejected);
-        await unlink(modulePath);
-        await unlink(symlinkSource);
-        await writeFile(modulePath, "VALUE = 1\n", "utf8");
-      }
-
-      const linkedPackageSource = path.join(root, "linked-package-source");
-      const linkedPackage = path.join(purelib, fixture.dependency.importModule);
-      await unlink(modulePath);
-      await mkdir(linkedPackageSource);
-      await writeFile(path.join(linkedPackageSource, "__init__.py"), "VALUE = 1\n", "utf8");
-      await symlink(linkedPackageSource, linkedPackage, process.platform === "win32" ? "junction" : "dir");
-      await writeFile(recordPath, `${fixture.dependency.importModule}/__init__.py,,\n`, "utf8");
-      await expect(probe([fixture.dependency]), "symlinked package directory").resolves.toEqual(rejected);
-      await unlink(linkedPackage);
-      await writeFile(modulePath, "VALUE = 1\n", "utf8");
-
-      const namespaceName = "openwrangler_namespace_probe";
-      const namespaceRoot = path.join(purelib, namespaceName);
-      await mkdir(namespaceRoot);
-      await writeFile(path.join(namespaceRoot, "data.txt"), "namespace\n", "utf8");
-      await writeFile(recordPath, `${namespaceName}/data.txt,,\n`, "utf8");
-      await expect(
-        probe([{ ...fixture.dependency, importModule: namespaceName }]),
-        "namespace module"
-      ).resolves.toEqual(rejected);
-
-      const archiveName = "openwrangler-probe-modules.zip";
-      const archivePath = path.join(purelib, archiveName);
-      const archivedModule = "openwrangler_archived_probe";
-      await execFileAsync(
-        executable,
-        [
-          "-I",
-          "-c",
-          "import sys,zipfile; zipfile.ZipFile(sys.argv[1],'w').writestr(sys.argv[2]+'.py','VALUE = 1\\n')",
-          archivePath,
-          archivedModule
-        ],
-        { timeout: 10_000 }
-      );
-      await writeFile(path.join(purelib, "openwrangler-archive.pth"), `${archivePath}\n`, "utf8");
-      await writeFile(recordPath, `${archiveName}/${archivedModule}.py,,\n`, "utf8");
-      await expect(
-        probe([{ ...fixture.dependency, importModule: archivedModule }]),
-        "zip-imported module"
-      ).resolves.toEqual(rejected);
-
-      await writeFile(recordPath, `${fixture.dependency.importModule}.py,,\n`, "utf8");
-      const exactAtLimit = "1+" + "a".repeat(PYTHON_DEPENDENCY_VERSION_MAX_LENGTH - 2);
-      const exactOverLimit = `${exactAtLimit}a`;
-      for (const [version, supported] of [
-        [exactAtLimit, true],
-        [exactOverLimit, false]
-      ] as const) {
-        await writeFile(
-          metadataPath,
-          ["Metadata-Version: 2.1", `Name: ${fixture.dependency.distribution}`, `Version: ${version}`, ""].join("\n"),
-          "utf8"
-        );
-        const dependency = {
-          ...fixture.dependency,
-          installSpec: `${fixture.dependency.distribution}==${version}`,
-          exactVersion: version,
-          minimumVersion: undefined,
-          maximumVersionExclusive: undefined
-        };
-        await expect(probe([dependency]), `descriptor length ${version.length}`).resolves.toEqual(
-          supported ? { missing: [] } : { missing: [dependency.installSpec] }
-        );
-      }
       for (const entry of fixture.cases) {
         await writeFile(
-          path.join(metadataRoot, "METADATA"),
+          metadataPath,
           ["Metadata-Version: 2.1", `Name: ${fixture.dependency.distribution}`, `Version: ${entry.version}`, ""].join(
             "\n"
           ),

@@ -318,11 +318,6 @@
         "category": "Open Wrangler"
       },
       {
-        "command": "openWrangler.revalidateRuntimeDependencies",
-        "title": "Revalidate Runtime Dependencies",
-        "category": "Open Wrangler"
-      },
-      {
         "command": "openWrangler.copyDiagnostics",
         "title": "Copy Sanitized Diagnostics",
         "category": "Open Wrangler"

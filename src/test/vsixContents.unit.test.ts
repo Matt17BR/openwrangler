@@ -217,22 +217,12 @@ describe("VSIX production entry allowlist", () => {
     ]);
   });
 
-  it("requires the dependency mutation guard helper", () => {
+  it("requires the dependency helper", () => {
     const entries = requiredVsixEntries.filter(
       (entry) => entry !== "extension/python/openwrangler_runtime/dependency_guard.py"
     );
 
     expect(inspectVsixEntries(entries).missing).toEqual(["extension/python/openwrangler_runtime/dependency_guard.py"]);
-  });
-
-  it("requires the dependency integrity helper", () => {
-    const entries = requiredVsixEntries.filter(
-      (entry) => entry !== "extension/python/openwrangler_runtime/dependency_integrity.py"
-    );
-
-    expect(inspectVsixEntries(entries).missing).toEqual([
-      "extension/python/openwrangler_runtime/dependency_integrity.py"
-    ]);
   });
 
   it("packages only the production R runtime files", () => {

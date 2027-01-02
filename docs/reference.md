@@ -37,7 +37,6 @@
 | `openWrangler.changeRuntime`                  | Open Wrangler: Change Runtime                                    |
 | `openWrangler.clearRuntime`                   | Open Wrangler: Clear Workspace Runtime Override                  |
 | `openWrangler.installRuntimeDependencies`     | Open Wrangler: Install Runtime Dependencies                      |
-| `openWrangler.revalidateRuntimeDependencies`  | Open Wrangler: Revalidate Runtime Dependencies                   |
 | `openWrangler.copyDiagnostics`                | Open Wrangler: Copy Sanitized Diagnostics                        |
 | `openWrangler.startOperation`                 | Open Wrangler: Add Cleaning Step                                 |
 | `openWrangler.applyStep`                      | Open Wrangler: Apply Draft Step                                  |

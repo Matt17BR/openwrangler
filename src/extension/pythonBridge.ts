@@ -18,16 +18,7 @@ import type {
   RuntimeBridge
 } from "./dataBridge";
 import { getSetting } from "./configuration";
-import {
-  DEPENDENCY_INSTALL_SHUTDOWN_WAIT_MS,
-  type DependencyGuardStatus,
-  type DependencyGuardValidation,
-  type OwnedDependencyGuardCommand,
-  startDependencyGuardStatus,
-  startDependencyGuardValidation,
-  startDependencyInstall,
-  waitForDependencyInstallExit
-} from "./dependencyInstaller";
+import { installPythonDependencies } from "./dependencyInstaller";
 import {
   automaticBackends,
   PythonEnvironmentApiBroker,
@@ -56,24 +47,11 @@ import {
   type PythonBridgeDiscoveryHost
 } from "./pythonBridgeDiscovery";
 import {
-  DetachedDependencyProbeError,
-  PythonDependencyProbeRegistry,
-  dependencyGuardFailureReason,
-  pythonPackageEnvironmentKey,
-  samePythonExecutable
-} from "./pythonDependencyState";
-import {
   assertDependencyEnvironmentAvailable,
   beginDependencyInstallationWorkflow,
-  dependencyGuardErrorForEnvironment,
   dependencyGuardHelperPath,
-  dependencyGuardStatusForEnvironment,
-  markDependencyEnvironmentUncertain,
-  revalidateRuntimeDependenciesWorkflow,
-  type DependencyEnvironmentUncertainty,
-  type DependencyGuardStatusFlight,
-  type DependencyInstallOperation,
-  type DependencyRecoveryOperation,
+  pythonPackageEnvironmentKey,
+  samePythonExecutable,
   type EnvironmentSelection,
   type MissingDependencies,
   type ProcessSelection,
@@ -156,31 +134,18 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     }
     return undefined;
   }
-  private readonly launchDependencyInstall = startDependencyInstall;
-  private readonly launchDependencyGuardStatus = startDependencyGuardStatus;
-  private readonly launchDependencyGuardValidation = startDependencyGuardValidation;
-  private readonly waitForDependencyInstallExit = waitForDependencyInstallExit;
+  private readonly installDependencies = installPythonDependencies;
   private readonly configurationSubscription: vscode.Disposable;
   private readonly environmentApiBroker: PythonEnvironmentApiBroker;
   private generation = 0;
   private selectionEpoch = 0;
-  private dependencyAuthorizationEpoch = 0;
   private readonly selectionEpochs = new Map<string, number>();
   private disposed = false;
   private readonly environmentSelections = new Map<string, EnvironmentSelection>();
   private readonly trustedPicklePreflights = new WeakMap<TrustedPicklePythonPreflight, TrustedPicklePreflightOwner>();
-  private readonly dependencyProbes = new PythonDependencyProbeRegistry(
-    (packageEnvironmentKey) => this.disposed || this.dependencyMutations.has(packageEnvironmentKey),
-    (environment, dependencies) => probeDependencies(environment, dependencies, this.dependencyGuardHelperPath())
-  );
-  private readonly dependencyGuardStatusFlights = new Map<string, DependencyGuardStatusFlight>();
-  private activeDependencyGuardCommands:
-    Set<OwnedDependencyGuardCommand<DependencyGuardStatus | DependencyGuardValidation>> | undefined = new Set();
-  private readonly dependencyEnvironmentUncertainty = new Map<string, DependencyEnvironmentUncertainty>();
   private lastMissingDependencies: MissingDependencies | undefined;
-  private dependencyInstallOperation: DependencyInstallOperation | undefined;
-  private dependencyRecoveryOperation: DependencyRecoveryOperation | undefined;
-  private readonly dependencyMutations = new Map<string, DependencyInstallOperation>();
+  private dependencyInstallPromise: Promise<boolean> | undefined;
+  private readonly dependencyMutations = new Set<string>();
   private readonly pythonEnvironmentReadLeases = new Map<string, number>();
   private readonly excelSheetReads = new Set<AbortController>();
   private readonly duckDBTableReads = new Set<AbortController>();
@@ -212,18 +177,11 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     );
     this.configurationSubscription = vscode.workspace.onDidChangeConfiguration((event) => {
       if (this.disposed || !event.affectsConfiguration("openWrangler.pythonPath")) return;
-      const authorizedSelection =
-        this.dependencyInstallOperation?.authorizationSelection ??
-        this.dependencyRecoveryOperation?.authorizationSelection;
-      const affectsAuthorizedInstall = Boolean(
-        authorizedSelection && event.affectsConfiguration("openWrangler.pythonPath", authorizedSelection.resource)
-      );
       const affected = new Set(
         [...this.environmentSelections.values()]
           .filter((selection) => event.affectsConfiguration("openWrangler.pythonPath", selection.resource))
           .map((selection) => selection.key)
       );
-      if (affectsAuthorizedInstall) this.dependencyAuthorizationEpoch += 1;
       if (affected.size > 0) {
         this.invalidateSelectionScopes(affected, "Python runtime selection changed.", true);
       }
@@ -558,12 +516,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
   }
 
   clearRuntimeSelection(): void {
-    if (
-      this.dependencyInstallOperation?.authorizationSelection ||
-      this.dependencyRecoveryOperation?.authorizationSelection
-    ) {
-      this.dependencyAuthorizationEpoch += 1;
-    }
     this.invalidateRuntimeSelection("Python runtime selection changed.");
   }
 
@@ -573,10 +525,9 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       ...this.runtimeSlots.keys(),
       ...(this.lastMissingDependencies ? [this.lastMissingDependencies.selection.key] : [])
     ]);
-    if (!force && keys.size === 0 && this.dependencyProbes.isEmpty && !this.lastMissingDependencies) {
+    if (!force && keys.size === 0 && !this.lastMissingDependencies) {
       return;
     }
-    this.dependencyProbes.invalidateAll();
     this.invalidateSelectionScopes(keys, reason, force);
   }
 
@@ -600,9 +551,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       if (selection) {
         this.abortEnvironmentSelection(selection, new PythonEnvironmentResolutionSupersededError());
         this.environmentSelections.delete(key);
-        for (const dependencyKey of selection.dependencyKeys) {
-          this.dependencyProbes.invalidateKey(dependencyKey);
-        }
       }
       if (this.lastMissingDependencies?.selection.key === key) this.lastMissingDependencies = undefined;
       const runtime = this.runtimeSlots.get(key);
@@ -650,13 +598,18 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     });
     // A caller can stop waiting without cancelling another open's shared selection.
     // Retain the scope until the underlying preparation has actually settled.
-    const preparation = this.prepareRequestForDispatch({
-      kind: "openSession",
-      source,
-      pageSize: 1,
-      columnOffset: 0,
-      columnLimit: 1
-    }).finally(release);
+    const preparation = selection.promise
+      .then(() => {
+        if (options.cancellation?.isCancellationRequested) throw new PythonEnvironmentResolutionCancelledError();
+        return this.prepareRequestForDispatch({
+          kind: "openSession",
+          source,
+          pageSize: 1,
+          columnOffset: 0,
+          columnLimit: 1
+        });
+      })
+      .finally(release);
     try {
       const prepared = await Promise.race([preparation, cancelled]);
       if (!current()) return this.runtimeSelectionChangedError();
@@ -735,7 +688,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       output: this.output,
       environmentApiBroker: this.environmentApiBroker,
       sessionOwnership: this.sessionOwnership,
-      dependencyProbes: this.dependencyProbes,
       dependencyMutations: this.dependencyMutations,
       excelSheetReads: this.excelSheetReads,
       duckDBTableReads: this.duckDBTableReads,
@@ -747,8 +699,8 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       isCurrentEnvironmentSelection: (selection) => this.isCurrentEnvironmentSelection(selection),
       abortEnvironmentSelection: (selection, error) => this.abortEnvironmentSelection(selection, error),
       prepareRequestForDispatch: (request) => this.prepareRequestForDispatch(request),
-      dependencyGuardErrorForEnvironment: (environment, selection) =>
-        this.dependencyGuardErrorForEnvironment(environment, selection),
+      probeEnvironmentDependencies: (environment, dependencies) =>
+        probeDependencies(environment, dependencies, this.dependencyGuardHelperPath()),
       withPythonEnvironmentReadLease: (environment, run) => this.withPythonEnvironmentReadLease(environment, run),
       isTrustedPicklePreflightOwnerCurrent: (owner) => this.isTrustedPicklePreflightOwnerCurrent(owner),
       sourceResource,
@@ -796,10 +748,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     );
   }
 
-  revalidateRuntimeDependencies(): Promise<boolean> {
-    return revalidateRuntimeDependenciesWorkflow(this.dependencyHost());
-  }
-
   async declineMissingDependencyInstallForTesting(): Promise<boolean> {
     if (process.env.OPEN_WRANGLER_EXTENSION_TESTS !== "1") {
       throw new Error("Dependency-install decline is available only to the Open Wrangler test harness.");
@@ -841,16 +789,7 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     for (const controller of [...(this.excelSheetReads ?? []), ...(this.duckDBTableReads ?? [])]) {
       controller.abort(new Error("Open Wrangler runtime bridge disposed during Python metadata discovery."));
     }
-    const dependencyInstall = this.dependencyInstallOperation;
     const failures: unknown[] = [];
-    const dependencyGuardCommands = [...(this.activeDependencyGuardCommands ?? [])];
-    for (const command of dependencyGuardCommands) {
-      try {
-        command.unref();
-      } catch (error) {
-        failures.push(error);
-      }
-    }
     const selectionKeys = new Set([
       ...this.environmentSelections.keys(),
       ...(this.lastMissingDependencies ? [this.lastMissingDependencies.selection.key] : [])
@@ -865,7 +804,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       this.abortEnvironmentSelection(selection, new PythonEnvironmentResolutionDisposedError());
     }
     this.environmentSelections.clear();
-    this.dependencyProbes.invalidateAll();
     this.lastMissingDependencies = undefined;
 
     try {
@@ -888,35 +826,9 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       }
     }
 
-    let dependencyInstallExit: Promise<void> | undefined;
-    if (dependencyInstall?.process) {
-      if (!dependencyInstall.process.didAuthorize()) {
-        try {
-          dependencyInstall.process.abortBeforeWrites();
-        } catch (error) {
-          this.output.appendLine(
-            `Dependency guard pre-write abort during shutdown failed: ${dependencyGuardFailureReason(error)}`
-          );
-        }
-      }
-      if (dependencyInstall.uncertainty) {
-        dependencyInstallExit = Promise.reject(dependencyInstall.uncertainty);
-      } else {
-        dependencyInstallExit = this.waitForDependencyInstallExit(
-          dependencyInstall.process,
-          DEPENDENCY_INSTALL_SHUTDOWN_WAIT_MS
-        ).catch((error: unknown) => {
-          dependencyInstall.phase = "uncertain";
-          dependencyInstall.uncertainty ??= error;
-          throw dependencyInstall.uncertainty;
-        });
-      }
-    }
-    const [dependencyInstallResult, ...runtimeStopResults] = await Promise.allSettled([
-      dependencyInstallExit ?? Promise.resolve(),
-      ...runtimes.map((runtime) => runtime.processStop ?? Promise.resolve())
-    ]);
-    if (dependencyInstallResult.status === "rejected") failures.push(dependencyInstallResult.reason);
+    const runtimeStopResults = await Promise.allSettled(
+      runtimes.map((runtime) => runtime.processStop ?? Promise.resolve())
+    );
     failures.push(...runtimeStartFailures);
     for (const result of runtimeStopResults) {
       if (result.status === "rejected") failures.push(result.reason);
@@ -1298,8 +1210,7 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
       resource,
       workspaceFolder: scope.workspaceFolder,
       promise,
-      resolutionController,
-      dependencyKeys: new Set()
+      resolutionController
     };
     selection.promise = promise;
     selection.resolutionController = resolutionController;
@@ -1344,15 +1255,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
 
   private handlePythonEnvironmentSelectionChange(event: PythonEnvironmentSelectionChangeEvent): void {
     if (this.disposed) return;
-    const authorizedSelection =
-      this.dependencyInstallOperation?.authorizationSelection ??
-      this.dependencyRecoveryOperation?.authorizationSelection;
-    const affectsAuthorizedInstall = Boolean(
-      authorizedSelection &&
-      authorizedSelection.resolvedEnvironment?.source === "pythonExtension" &&
-      getSetting("pythonPath", "", authorizedSelection.resource).trim().length === 0 &&
-      pythonSelectionEventAffects(event, authorizedSelection)
-    );
     const affected = new Set(
       [...this.environmentSelections.values()]
         .filter(
@@ -1362,7 +1264,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
         )
         .map((selection) => selection.key)
     );
-    if (affectsAuthorizedInstall) this.dependencyAuthorizationEpoch += 1;
     if (affected.size > 0) {
       this.invalidateSelectionScopes(
         affected,
@@ -1414,23 +1315,17 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     const selection = this.environmentSelection(sourceResource(request.source));
     const environment = await selection.promise;
     if (!this.isCurrentEnvironmentSelection(selection)) return { request: this.runtimeSelectionChangedError() };
-    const mutation = this.dependencyMutations.get(pythonPackageEnvironmentKey(environment));
-    if (mutation) {
+    const packageEnvironmentKey = pythonPackageEnvironmentKey(environment);
+    if (this.dependencyMutations.has(packageEnvironmentKey)) {
       return {
         request: {
           kind: "error",
           code: "runtime_selection_changed",
           message: `Open Wrangler is updating dependencies in ${environment.executable}.`,
-          detail: "Wait for the confirmed install process to exit, then retry the request.",
+          detail: "Wait for the install process to finish, then retry the request.",
           recoverable: true
         }
       };
-    }
-    const dependencyGuardError = await this.dependencyGuardErrorForEnvironment(environment, selection);
-    if (dependencyGuardError) return { request: dependencyGuardError };
-    if (!this.isCurrentEnvironmentSelection(selection)) return { request: this.runtimeSelectionChangedError() };
-    if (this.dependencyMutations.has(pythonPackageEnvironmentKey(environment))) {
-      return { request: this.runtimeSelectionChangedError() };
     }
     const processSelection = { selection, environment };
     if (request.source.kind !== "file") return { request, processSelection };
@@ -1451,24 +1346,12 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
     for (const backend of backends) {
       if (!this.isCurrentEnvironmentSelection(selection)) return { request: this.runtimeSelectionChangedError() };
       const dependencies = requiredDependencies(backend, request.source);
-      const packageEnvironmentKey = pythonPackageEnvironmentKey(environment);
-      const probe = this.dependencyProbes.probe(environment, dependencies);
-      selection.dependencyKeys.add(probe.key);
-      let missing: string[];
-      try {
-        const outcome = probe.result instanceof Promise ? await probe.result : probe.result;
-        if (!outcome.isCurrent()) return { request: this.runtimeSelectionChangedError() };
-        missing = [...outcome.missing];
-      } catch (error) {
-        if (error instanceof DetachedDependencyProbeError) {
-          return { request: this.runtimeSelectionChangedError() };
-        }
-        throw error;
-      }
+      const outcome = await probeDependencies(environment, dependencies, this.dependencyGuardHelperPath());
       if (!this.isCurrentEnvironmentSelection(selection)) return { request: this.runtimeSelectionChangedError() };
       if (this.dependencyMutations.has(packageEnvironmentKey)) {
         return { request: this.runtimeSelectionChangedError() };
       }
+      const missing = [...outcome.missing];
       if (missing.length === 0) {
         if (this.lastMissingDependencies?.selection.key === selection.key) {
           this.lastMissingDependencies = undefined;
@@ -1527,27 +1410,6 @@ export class PythonBridge implements RuntimeBridge, vscode.Disposable {
 
   private dependencyGuardHelperPath(): string {
     return dependencyGuardHelperPath(this.context);
-  }
-
-  private dependencyGuardStatusForEnvironment(environment: PythonEnvironment): Promise<DependencyGuardStatus> {
-    return dependencyGuardStatusForEnvironment(this.dependencyHost(), environment);
-  }
-
-  private dependencyGuardErrorForEnvironment(
-    environment: PythonEnvironment,
-    selection: EnvironmentSelection
-  ): Promise<ErrorResponse | undefined> {
-    return dependencyGuardErrorForEnvironment(this.dependencyHost(), environment, selection);
-  }
-
-  private markDependencyEnvironmentUncertain(
-    environment: PythonEnvironment,
-    token: string | undefined,
-    reason: unknown,
-    selection?: EnvironmentSelection,
-    selectionDetached = false
-  ): void {
-    markDependencyEnvironmentUncertain(this.dependencyHost(), environment, token, reason, selection, selectionDetached);
   }
 
   private assertDependencyEnvironmentAvailable(environment: PythonEnvironment): void {

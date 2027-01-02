@@ -15,7 +15,7 @@ const DOC_ROOT_FILES = new Set([
 ]);
 
 const WINDOWS_PYTHON_PATH =
-  /(?:dependency_guard|dependency_integrity|_pep440|export_target|_?duckdb_|trusted_pickle_to_parquet|pyproject\.toml$|runtime-dependencies\.json$)/u;
+  /(?:dependency_guard|_pep440|export_target|_?duckdb_|trusted_pickle_to_parquet|pyproject\.toml$|runtime-dependencies\.json$)/u;
 const WINDOWS_R_PATH = /(?:rPrivateArtifactBoundary|rProcessTransport)/u;
 const WINDOWS_UNIT_TEST_PATH =
   /^src\/test\/(?:dependencyInstaller|pythonDependencyPep440|processShutdown|kernelRuntimeBootstrap|rPrivateArtifactBoundary)\.unit\.test\.ts$/u;

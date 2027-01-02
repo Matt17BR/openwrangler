@@ -1,4 +1,4 @@
-import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { join, win32 } from "node:path";
 import { PassThrough } from "node:stream";
@@ -15,44 +15,13 @@ import type {
   SessionSource
 } from "../shared/protocol";
 import type { CancellationTokenLike } from "../extension/dataBridge";
-import {
-  DEPENDENCY_GUARD_PROTOCOL,
-  type DependencyGuardStatus,
-  type DependencyGuardValidation,
-  type OwnedDependencyGuardCommand,
-  type OwnedDependencyInstall,
-  startDependencyGuardStatus,
-  startDependencyGuardValidation,
-  waitForDependencyInstallExit
-} from "../extension/dependencyInstaller";
+import { installPythonDependencies } from "../extension/dependencyInstaller";
 import * as pythonEnvironment from "../extension/pythonEnvironment";
 import { PythonBridge } from "../extension/pythonBridge";
-import { PythonDependencyProbeRegistry } from "../extension/pythonDependencyState";
 import { requiredDependencies, type PythonDependency } from "../extension/pythonEnvironmentModel";
 import { PythonRuntimeScopeRegistry } from "../extension/pythonRuntimeScopeRegistry";
 import { PythonRuntimeTransport } from "../extension/pythonRuntimeTransport";
 import { PythonSessionOwnership } from "../extension/pythonSessionOwnership";
-
-export function resetDependencyGuardMocks(): void {
-  vi.mocked(startDependencyGuardStatus)
-    .mockReset()
-    .mockImplementation((environment) =>
-      ownedDependencyGuardCommand<DependencyGuardStatus>(
-        "status",
-        environment.executable,
-        Promise.resolve({ protocol: DEPENDENCY_GUARD_PROTOCOL, kind: "status", state: "clean", token: null })
-      )
-    );
-  vi.mocked(startDependencyGuardValidation)
-    .mockReset()
-    .mockImplementation((environment, expectedToken) =>
-      ownedDependencyGuardCommand<DependencyGuardValidation>(
-        "validate",
-        environment.executable,
-        Promise.resolve({ protocol: DEPENDENCY_GUARD_PROTOCOL, kind: "validated", token: expectedToken })
-      )
-    );
-}
 
 export function parseRuntimeWrites(value: string): RuntimeRequestEnvelope {
   const text = value.endsWith("\x1e") ? value.slice(0, -1) : value;
@@ -62,7 +31,6 @@ export function parseRuntimeWrites(value: string): RuntimeRequestEnvelope {
 export const initializeRequest: OpenWranglerRequest = { kind: "initialize" };
 export const TEST_PACKAGE_ROOT_IDENTITY = testPackageRootIdentity("/env");
 export const TEST_EXECUTABLE_IDENTITY = testExecutableIdentity("/env/bin/python");
-export const TEST_DEPENDENCY_TOKEN = "11111111-1111-4111-8111-111111111111";
 export const TEST_DEPENDENCIES: readonly PythonDependency[] = requiredDependencies("pandas", {
   kind: "file",
   label: "legacy.xls",
@@ -131,7 +99,6 @@ export interface TestEnvironmentSelection {
   readonly workspaceFolder: vscode.WorkspaceFolder | undefined;
   readonly promise: Promise<TestPythonEnvironment>;
   readonly resolutionController: AbortController;
-  readonly dependencyKeys: Set<string>;
   resolvedEnvironment?: TestPythonEnvironment;
 }
 
@@ -163,34 +130,13 @@ export interface TestRuntimeSlot {
 export interface RawBridgeInternals {
   disposed: boolean;
   selectionEpoch: number;
-  dependencyAuthorizationEpoch: number;
   selectionEpochs: Map<string, number>;
   runtimeScopes: PythonRuntimeScopeRegistry<TestRuntimeSlot, TestEnvironmentSelection>;
   runtimeSlots: Map<string, TestRuntimeSlot>;
   sessionOwnership: PythonSessionOwnership<TestRuntimeSlot>;
   environmentSelections: Map<string, TestEnvironmentSelection>;
-  dependencyProbes: PythonDependencyProbeRegistry;
-  dependencyGuardStatusFlights: Map<string, unknown>;
-  activeDependencyGuardCommands:
-    Set<OwnedDependencyGuardCommand<DependencyGuardStatus | DependencyGuardValidation>> | undefined;
-  dependencyEnvironmentUncertainty: Map<string, unknown>;
-  dependencyMutations: Map<string, unknown>;
-  dependencyInstallOperation:
-    | {
-        phase: string;
-        promise?: Promise<boolean>;
-        process?: OwnedDependencyInstall;
-        uncertainty?: unknown;
-      }
-    | undefined;
-  dependencyRecoveryOperation:
-    | {
-        phase: string;
-        promise?: Promise<boolean>;
-        target?: unknown;
-        mutation?: { phase: string };
-      }
-    | undefined;
+  dependencyMutations: Set<string>;
+  dependencyInstallPromise: Promise<boolean> | undefined;
   lastMissingDependencies: TestMissingDependencies | undefined;
   runtimeTransport: PythonRuntimeTransport<TestRuntimeSlot>;
   output: { appendLine(message: string): void };
@@ -200,13 +146,6 @@ export interface RawBridgeInternals {
     processSelection?: TestProcessSelection;
   }>;
   processSelectionFor(request: OpenWranglerRequest): Promise<TestProcessSelection>;
-  markDependencyEnvironmentUncertain(
-    environment: TestPythonEnvironment,
-    token: string | undefined,
-    reason: unknown,
-    selection?: TestEnvironmentSelection
-  ): void;
-  dependencyGuardStatusForEnvironment(environment: TestPythonEnvironment): Promise<DependencyGuardStatus>;
   runtimeSlot(key: string): TestRuntimeSlot;
   retainRuntime(runtime: TestRuntimeSlot): () => void;
   ensureProcess(runtime: TestRuntimeSlot, selection: TestProcessSelection): Promise<ChildProcessWithoutNullStreams>;
@@ -224,24 +163,13 @@ export interface RawBridgeInternals {
   handlePythonEnvironmentSelectionChange(event: pythonEnvironment.PythonEnvironmentSelectionChangeEvent): void;
   runtimeUnavailableError(runtime: TestRuntimeSlot, error?: unknown): Error;
   restartRuntime(runtime: TestRuntimeSlot, reason: string): void;
+  stopRuntime(runtime: TestRuntimeSlot, reason: string): void;
   stopRuntimeIfIdle(runtime: TestRuntimeSlot): void;
   trimInactiveScopes(): void;
 }
 
 export function bridgeInternals(bridge: PythonBridge): RawBridgeInternals {
   return bridge as unknown as RawBridgeInternals;
-}
-
-export function createDependencyProbeRegistry(raw: RawBridgeInternals): PythonDependencyProbeRegistry {
-  return new PythonDependencyProbeRegistry(
-    (packageEnvironmentKey) => raw.disposed || raw.dependencyMutations.has(packageEnvironmentKey),
-    (environment, dependencies) =>
-      pythonEnvironment.probeDependencies(
-        environment,
-        dependencies,
-        join("/extension", "python", "openwrangler_runtime", "dependency_guard.py")
-      )
-  );
 }
 
 export function createSessionOwnership(raw: RawBridgeInternals): PythonSessionOwnership<TestRuntimeSlot> {
@@ -285,18 +213,6 @@ export function createRuntimeTransport(raw: RawBridgeInternals): PythonRuntimeTr
 export function attachRuntimeTransport(bridge: PythonBridge): void {
   const raw = bridge as unknown as RawBridgeInternals;
   Object.assign(bridge as object, { runtimeTransport: createRuntimeTransport(raw) });
-}
-
-export async function cacheDependencyProbe(
-  registry: PythonDependencyProbeRegistry,
-  environment: TestPythonEnvironment,
-  dependencies: readonly PythonDependency[],
-  missing: readonly string[]
-): Promise<string> {
-  vi.mocked(pythonEnvironment.probeDependencies).mockResolvedValueOnce({ missing: [...missing] });
-  const probe = registry.probe(environment, dependencies);
-  await probe.result;
-  return probe.key;
 }
 
 export interface LifecycleBridgeInternals {
@@ -378,17 +294,13 @@ export function createLifecycleHarness(): {
     runtimeScopes,
     sessionOwnership: createSessionOwnership(raw),
     selectionEpoch: 0,
-    dependencyAuthorizationEpoch: 0,
     selectionEpochs,
     generation: 0,
     disposed: false,
     environmentSelections,
-    dependencyProbes: createDependencyProbeRegistry(raw),
-    dependencyGuardStatusFlights: new Map<string, unknown>(),
-    dependencyEnvironmentUncertainty: new Map<string, unknown>(),
-    launchDependencyGuardStatus: startDependencyGuardStatus,
-    launchDependencyGuardValidation: startDependencyGuardValidation,
-    dependencyMutations: new Map(),
+    dependencyMutations: new Set<string>(),
+    dependencyInstallPromise: undefined,
+    installDependencies: installPythonDependencies,
     lastMissingDependencies: undefined,
     spawnProcess,
     configurationSubscription,
@@ -443,7 +355,6 @@ export function createLifecycleHarness(): {
 
 export interface EnvironmentBridgeInternals {
   readonly spawnProcess: ReturnType<typeof vi.fn>;
-  dependencyProbes: PythonDependencyProbeRegistry;
   environmentSelections: Map<string, TestEnvironmentSelection>;
   lastMissingDependencies: TestMissingDependencies | undefined;
   runtimeEpoch: number;
@@ -456,7 +367,6 @@ export interface EnvironmentBridgeInternals {
 }
 
 export interface DependencyBridgeInternals {
-  dependencyProbes: PythonDependencyProbeRegistry;
   environmentSelections: Map<string, TestEnvironmentSelection>;
   lastMissingDependencies: TestMissingDependencies | undefined;
   runtimeEpoch: number;
@@ -518,16 +428,12 @@ export function createEnvironmentHarness(options: { disposed?: boolean } = {}): 
     runtimeScopes,
     sessionOwnership: createSessionOwnership(raw),
     selectionEpoch: 0,
-    dependencyAuthorizationEpoch: 0,
     selectionEpochs,
     disposed: options.disposed ?? false,
     environmentSelections,
-    dependencyProbes: createDependencyProbeRegistry(raw),
-    dependencyGuardStatusFlights: new Map<string, unknown>(),
-    dependencyEnvironmentUncertainty: new Map<string, unknown>(),
-    launchDependencyGuardStatus: startDependencyGuardStatus,
-    launchDependencyGuardValidation: startDependencyGuardValidation,
-    dependencyMutations: new Map(),
+    dependencyMutations: new Set<string>(),
+    dependencyInstallPromise: undefined,
+    installDependencies: installPythonDependencies,
     lastMissingDependencies: undefined,
     generation: 0,
     duckDBTableReads: new Set<AbortController>(),
@@ -539,9 +445,6 @@ export function createEnvironmentHarness(options: { disposed?: boolean } = {}): 
   attachRuntimeTransport(bridge);
   const internals: EnvironmentBridgeInternals = {
     spawnProcess,
-    get dependencyProbes() {
-      return raw.dependencyProbes;
-    },
     get environmentSelections() {
       return raw.environmentSelections;
     },
@@ -575,15 +478,14 @@ export function createEnvironmentHarness(options: { disposed?: boolean } = {}): 
   return { bridge, raw, context, internals };
 }
 
-export function createDependencyHarness(execute: () => Promise<unknown> = async () => undefined): {
+export function createDependencyHarness(installDependencies = vi.fn(async () => undefined)): {
   bridge: PythonBridge;
   raw: RawBridgeInternals;
   internals: DependencyBridgeInternals;
-  launchDependencyInstall: ReturnType<typeof vi.fn>;
+  installDependencies: ReturnType<typeof vi.fn>;
 } {
   const bridge = Object.create(PythonBridge.prototype) as PythonBridge;
   const raw = bridge as unknown as RawBridgeInternals;
-  const launchDependencyInstall = vi.fn(() => fakeOwnedDependencyInstall(execute));
   const target = missingDependencies();
   vi.mocked(pythonEnvironment.resolvePythonEnvironment).mockResolvedValue(
     target.environment as pythonEnvironment.PythonEnvironment
@@ -604,23 +506,16 @@ export function createDependencyHarness(execute: () => Promise<unknown> = async 
     runtimeScopes,
     sessionOwnership: createSessionOwnership(raw),
     selectionEpoch: 0,
-    dependencyAuthorizationEpoch: 0,
     selectionEpochs,
     disposed: false,
     environmentSelections,
-    dependencyProbes: createDependencyProbeRegistry(raw),
-    dependencyGuardStatusFlights: new Map<string, unknown>(),
-    dependencyEnvironmentUncertainty: new Map<string, unknown>(),
-    launchDependencyGuardStatus: startDependencyGuardStatus,
-    launchDependencyGuardValidation: startDependencyGuardValidation,
     lastMissingDependencies: target,
-    dependencyInstallOperation: undefined,
-    dependencyMutations: new Map(),
-    launchDependencyInstall,
+    dependencyInstallPromise: undefined,
+    dependencyMutations: new Set<string>(),
+    installDependencies,
     excelSheetReads: new Set<AbortController>(),
     duckDBTableReads: new Set<AbortController>(),
     pythonEnvironmentReadLeases: new Map<string, number>(),
-    waitForDependencyInstallExit,
     spawnProcess: vi.fn(),
     configurationSubscription: { dispose: vi.fn() },
     environmentApiBroker: { dispose: vi.fn() },
@@ -628,9 +523,6 @@ export function createDependencyHarness(execute: () => Promise<unknown> = async 
   });
   attachRuntimeTransport(bridge);
   const internals: DependencyBridgeInternals = {
-    get dependencyProbes() {
-      return raw.dependencyProbes;
-    },
     get environmentSelections() {
       return raw.environmentSelections;
     },
@@ -648,198 +540,7 @@ export function createDependencyHarness(execute: () => Promise<unknown> = async 
     },
     prepareRequest: (request) => raw.prepareRequest(request)
   };
-  return { bridge, raw, internals, launchDependencyInstall };
-}
-
-export function createRecoveryHarness(): ReturnType<typeof createDependencyHarness> & {
-  target: TestMissingDependencies;
-} {
-  const harness = createDependencyHarness();
-  const target = harness.raw.lastMissingDependencies!;
-  harness.raw.markDependencyEnvironmentUncertain(
-    target.environment,
-    TEST_DEPENDENCY_TOKEN,
-    new Error("interrupted dependency change"),
-    target.selection
-  );
-  vi.mocked(startDependencyGuardStatus).mockImplementation((environment) =>
-    ownedDependencyGuardCommand<DependencyGuardStatus>(
-      "status",
-      environment.executable,
-      Promise.resolve({
-        protocol: DEPENDENCY_GUARD_PROTOCOL,
-        kind: "status",
-        state: "dirty",
-        token: TEST_DEPENDENCY_TOKEN
-      })
-    )
-  );
-  return { ...harness, target };
-}
-
-export function ownedDependencyGuardCommand<Result>(
-  mode: "status" | "validate",
-  executable: string,
-  completion: Promise<Result>,
-  unref = vi.fn()
-): OwnedDependencyGuardCommand<Result> {
-  let closed = false;
-  const markClosed = (): void => {
-    closed = true;
-  };
-  const ownershipReleased = completion.then(markClosed, markClosed);
-  return {
-    child: { unref } as unknown as ChildProcess,
-    mode,
-    executable,
-    completion,
-    ownershipReleased,
-    didSpawn: () => true,
-    didClose: () => closed,
-    unref
-  };
-}
-
-export function controlledDependencyGuardCommand<Result>(
-  mode: "status" | "validate",
-  executable: string,
-  unref = vi.fn()
-): {
-  command: OwnedDependencyGuardCommand<Result>;
-  closeSuccessfully(result: Result): void;
-  closeWithFailure(error: Error): void;
-  failCompletionBeforeClose(error: Error): void;
-  releaseOwnershipAfterClose(): void;
-} {
-  let resolve!: (result: Result) => void;
-  let reject!: (error: Error) => void;
-  let resolveOwnershipReleased!: () => void;
-  let closed = false;
-  const completion = new Promise<Result>((innerResolve, innerReject) => {
-    resolve = innerResolve;
-    reject = innerReject;
-  });
-  const ownershipReleased = new Promise<void>((innerResolve) => {
-    resolveOwnershipReleased = innerResolve;
-  });
-  void completion.catch(() => undefined);
-  const releaseOwnershipAfterClose = (): void => {
-    if (closed) return;
-    closed = true;
-    resolveOwnershipReleased();
-  };
-  return {
-    command: {
-      child: { unref } as unknown as ChildProcess,
-      mode,
-      executable,
-      completion,
-      ownershipReleased,
-      didSpawn: () => true,
-      didClose: () => closed,
-      unref
-    },
-    closeSuccessfully: (result) => {
-      releaseOwnershipAfterClose();
-      resolve(result);
-    },
-    closeWithFailure: (error) => {
-      releaseOwnershipAfterClose();
-      reject(error);
-    },
-    failCompletionBeforeClose: reject,
-    releaseOwnershipAfterClose
-  };
-}
-
-export function fakeOwnedDependencyInstall(execute: () => Promise<unknown>): OwnedDependencyInstall {
-  const completion = Promise.resolve()
-    .then(execute)
-    .then(() => undefined);
-  void completion.catch(() => undefined);
-  let authorized = false;
-  return {
-    child: { unref: vi.fn() } as unknown as ChildProcess,
-    executable: testPythonExecutablePath("/env/bin/python"),
-    requirements: [...TEST_DEPENDENCY_REQUIREMENTS],
-    token: TEST_DEPENDENCY_TOKEN,
-    ready: Promise.resolve({
-      protocol: DEPENDENCY_GUARD_PROTOCOL,
-      kind: "ready",
-      token: TEST_DEPENDENCY_TOKEN
-    }),
-    exit: completion.then(
-      () => undefined,
-      () => undefined
-    ),
-    completion,
-    authorizeWrites: vi.fn(() => {
-      authorized = true;
-    }),
-    abortBeforeWrites: vi.fn(),
-    didSpawn: () => true,
-    didAuthorize: () => authorized,
-    unref: vi.fn()
-  };
-}
-
-export function controlledDependencyInstall(
-  executable = testPythonExecutablePath("/env/bin/python"),
-  deferReady = false
-): {
-  operation: OwnedDependencyInstall;
-  child: LifecycleChildProcess;
-  publishReady(): void;
-  closeSuccessfully(): void;
-  closeWithFailure(error: Error): void;
-} {
-  const child = new LifecycleChildProcess();
-  const ready = deferred<{
-    protocol: typeof DEPENDENCY_GUARD_PROTOCOL;
-    kind: "ready";
-    token: string;
-  }>();
-  const exit = deferred<void>();
-  const completion = deferred<void>();
-  void completion.promise.catch(() => undefined);
-  const unref = vi.fn(() => child.unref());
-  let authorized = false;
-  const authorizeWrites = vi.fn(() => {
-    authorized = true;
-  });
-  const publishReady = (): void =>
-    ready.resolve({
-      protocol: DEPENDENCY_GUARD_PROTOCOL,
-      kind: "ready",
-      token: TEST_DEPENDENCY_TOKEN
-    });
-  if (!deferReady) publishReady();
-  return {
-    operation: {
-      child: child as unknown as ChildProcess,
-      executable,
-      requirements: [...TEST_DEPENDENCY_REQUIREMENTS],
-      token: TEST_DEPENDENCY_TOKEN,
-      ready: ready.promise,
-      exit: exit.promise,
-      completion: completion.promise,
-      authorizeWrites,
-      abortBeforeWrites: vi.fn(),
-      didSpawn: () => true,
-      didAuthorize: () => authorized,
-      unref
-    },
-    child,
-    publishReady,
-    closeSuccessfully: () => {
-      exit.resolve(undefined);
-      completion.resolve(undefined);
-    },
-    closeWithFailure: (error) => {
-      exit.resolve(undefined);
-      completion.reject(error);
-    }
-  };
+  return { bridge, raw, internals, installDependencies };
 }
 
 export function missingDependencies(
@@ -881,7 +582,6 @@ export function testEnvironmentSelection(
     workspaceFolder: options.workspaceFolder,
     promise: Promise.resolve(environment),
     resolutionController: new AbortController(),
-    dependencyKeys: new Set(),
     resolvedEnvironment: environment
   };
 }
@@ -1104,12 +804,9 @@ export function createMultiScopeHarness(): {
     selectionEpochs,
     disposed: false,
     environmentSelections,
-    dependencyProbes: createDependencyProbeRegistry(raw),
-    dependencyGuardStatusFlights: new Map<string, unknown>(),
-    dependencyEnvironmentUncertainty: new Map<string, unknown>(),
-    launchDependencyGuardStatus: startDependencyGuardStatus,
-    launchDependencyGuardValidation: startDependencyGuardValidation,
-    dependencyMutations: new Map(),
+    dependencyMutations: new Set<string>(),
+    dependencyInstallPromise: undefined,
+    installDependencies: installPythonDependencies,
     lastMissingDependencies: undefined,
     output: { appendLine: vi.fn() },
     prepareRequestForDispatch: vi.fn(async (request: OpenWranglerRequest) => {
@@ -1208,12 +905,9 @@ export function createHarness(
     selectionEpochs,
     disposed: false,
     environmentSelections,
-    dependencyProbes: createDependencyProbeRegistry(internals),
-    dependencyGuardStatusFlights: new Map<string, unknown>(),
-    dependencyEnvironmentUncertainty: new Map<string, unknown>(),
-    launchDependencyGuardStatus: startDependencyGuardStatus,
-    launchDependencyGuardValidation: startDependencyGuardValidation,
-    dependencyMutations: new Map(),
+    dependencyMutations: new Set<string>(),
+    dependencyInstallPromise: undefined,
+    installDependencies: installPythonDependencies,
     lastMissingDependencies: undefined,
     output: { appendLine: vi.fn() },
     prepareRequestForDispatch: vi.fn(async (request: OpenWranglerRequest) => {

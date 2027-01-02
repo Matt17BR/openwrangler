@@ -49,7 +49,6 @@ import {
 } from "./files/savedFilePlanStore";
 import { SourceFileWatcher } from "./files/sourceFileWatcher";
 import { NotebookVariableWatcher } from "./notebooks/notebookVariableWatcher";
-import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
 import {
   RendererSynchronizationCoordinator,
@@ -1406,7 +1405,7 @@ export class OpenWranglerPanel {
           await this.post({
             kind: "error",
             code: "dependency_install_failed",
-            message: dependencyGuardRecoveryGuidance(error),
+            message: error instanceof Error ? error.message : String(error),
             recoverable: true
           });
         }
