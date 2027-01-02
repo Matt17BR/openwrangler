@@ -32,6 +32,13 @@ from openwrangler_runtime.session import SessionManager
 from openwrangler_runtime.session_source import SourceChangedError
 
 ROOT = Path(__file__).resolve().parents[2]
+_POLARS_HEADERLESS_TWO_COLUMNS = pl.read_csv(io.BytesIO(b"1,2\n"), has_header=False).columns
+_polars_mixed_64_dtype = (
+    pl.DataFrame({"a": pl.Series([1], dtype=pl.UInt64), "b": pl.Series([1], dtype=pl.Int64)})
+    .select(pl.col("a") + pl.col("b"))
+    .dtypes[0]
+)
+_polars_mixed_64_is_int128 = _polars_mixed_64_dtype == pl.Int128
 
 
 @pytest.mark.parametrize("lazy", [False, True])
@@ -221,7 +228,11 @@ def test_polars_extract_struct_fields_preserves_literal_names_and_current_input(
         namespace: dict[str, Any] = {}
         exec(engine.compile_plan([operation]), namespace)
         reordered_dtype = pl.Struct({"amount": pl.Int64, "^a.*$": pl.Int64, "*": pl.Int64})
-        reordered_parent = source.get_column("^a.*$").cast(reordered_dtype)
+        reordered_parent = pl.Series(
+            "^a.*$",
+            [{"amount": 90, "^a.*$": 8, "*": 7}, None, {"amount": 91, "^a.*$": 4, "*": None}],
+            dtype=reordered_dtype,
+        )
         assert reordered_parent.dtype == reordered_dtype
         reordered = pl.DataFrame([reordered_parent, source.get_column("id")])
         for frame in (source, reordered, source.head(0)):
@@ -1424,7 +1435,7 @@ def test_polars_delimited_line_endings_preserve_native_records(
         assert metadata["shape"] == {"rows": 2, "columns": 2}
         assert metadata["source"]["importOptions"] == options
         assert [column["name"] for column in metadata["schema"]] == (
-            ["city", "value"] if has_header else ["column_1", "column_2"]
+            ["city", "value"] if has_header else _POLARS_HEADERLESS_TWO_COLUMNS
         )
         assert isinstance(manager.sessions[session_id].original, pl.LazyFrame)
         assert [cell["raw"] for cell in opened["page"]["rows"][0]["values"]] == ['Milan\n"centre"', 1]
@@ -3806,8 +3817,28 @@ def test_polars_formula_integer_string_downstream_signedness(
         (pl.Int8, [2, None], None, 7, "power"),
         (pl.Int128, [None], pl.UInt128, [2**32], "power"),
         (pl.Int128, [-1, None], pl.UInt128, [2**127, None], "add"),
-        (pl.UInt64, [2**64 - 1, None], pl.Int64, [-(2**63), None], "add"),
-        (pl.UInt64, [2**64 - 1, None], pl.Int64, [2, None], "modulo"),
+        pytest.param(
+            pl.UInt64,
+            [2**64 - 1, None],
+            pl.Int64,
+            [-(2**63), None],
+            "add",
+            marks=pytest.mark.skipif(
+                _polars_mixed_64_is_int128,
+                reason="Polars promotes UInt64/Int64 to exact Int128.",
+            ),
+        ),
+        pytest.param(
+            pl.UInt64,
+            [2**64 - 1, None],
+            pl.Int64,
+            [2, None],
+            "modulo",
+            marks=pytest.mark.skipif(
+                _polars_mixed_64_is_int128,
+                reason="Polars promotes UInt64/Int64 to exact Int128.",
+            ),
+        ),
     ],
 )
 def test_polars_formula_native_integer_rejects_unsafe_rows(
@@ -3880,8 +3911,24 @@ def test_polars_formula_native_integer_rejects_unsafe_rows(
         (pl.Int8, [-2, 2, 0, None], pl.Int64, [7, 6, 0, 1], "power", [-128, 64, 1, None], pl.Int8),
         (pl.Int8, [4, None], None, 0.5, "power", [2.0, None], pl.Float64),
         (pl.Int128, [None, -1], pl.UInt128, [2**127, None], "add", [None, None], pl.Int128),
-        (pl.UInt64, [2**64 - 1, None], pl.Int64, [1, None], "add", [float(2**64), None], pl.Float64),
-        (pl.UInt64, [9, 1, None], pl.Int64, [-4, 0, 2], "modulo", [-3.0, float("nan"), None], pl.Float64),
+        (
+            pl.UInt64,
+            [2**64 - 1, None],
+            pl.Int64,
+            [1, None],
+            "add",
+            [2**64, None] if _polars_mixed_64_is_int128 else [float(2**64), None],
+            _polars_mixed_64_dtype,
+        ),
+        (
+            pl.UInt64,
+            [9, 1, None],
+            pl.Int64,
+            [-4, 0, 2],
+            "modulo",
+            [-3, None, None] if _polars_mixed_64_is_int128 else [-3.0, float("nan"), None],
+            _polars_mixed_64_dtype,
+        ),
         (pl.Int128, [1, None], None, 0, "modulo", [None, None], pl.Int128),
         (pl.Int128, [], pl.UInt128, [], "multiply", [], pl.Int128),
         (pl.UInt128, [None, None], pl.UInt128, [0, None], "power", [None, None], pl.UInt128),
