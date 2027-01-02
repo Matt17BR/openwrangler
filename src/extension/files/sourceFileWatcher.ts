@@ -13,6 +13,7 @@ export class SourceFileWatcher implements vscode.Disposable {
   private readonly watcher: vscode.FileSystemWatcher | undefined;
   private readonly subscriptions: vscode.Disposable[] = [];
   private baseline: FileStatSignature | undefined;
+  private baselineReady: Promise<void>;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
 
@@ -20,15 +21,16 @@ export class SourceFileWatcher implements vscode.Disposable {
     private readonly filePath: string,
     private readonly onChangeOnDisk: () => void
   ) {
-    void this.refreshBaseline();
+    this.baselineReady = this.refreshBaseline();
     if (
       typeof vscode.workspace?.createFileSystemWatcher !== "function" ||
       typeof vscode.RelativePattern !== "function"
     ) {
       return;
     }
-    const pattern = new vscode.RelativePattern(path.dirname(filePath), path.basename(filePath));
-    this.watcher = vscode.workspace.createFileSystemWatcher(pattern, false, false, true);
+    const escapedBaseName = escapeGlobPattern(path.basename(filePath));
+    const pattern = new vscode.RelativePattern(path.dirname(filePath), escapedBaseName);
+    this.watcher = vscode.workspace.createFileSystemWatcher(pattern, false, false, false);
     const scheduleCheck = (): void => {
       if (this.disposed) return;
       if (this.timer !== undefined) clearTimeout(this.timer);
@@ -37,15 +39,23 @@ export class SourceFileWatcher implements vscode.Disposable {
         void this.checkStatChanged();
       }, WATCH_DEBOUNCE_MS);
     };
-    this.subscriptions.push(this.watcher.onDidChange(scheduleCheck), this.watcher.onDidCreate(scheduleCheck));
+    this.subscriptions.push(
+      this.watcher.onDidChange(scheduleCheck),
+      this.watcher.onDidCreate(scheduleCheck),
+      this.watcher.onDidDelete(scheduleCheck)
+    );
   }
 
   async refreshBaseline(): Promise<void> {
-    const next = await readFileSignature(this.filePath);
-    if (!this.disposed) this.baseline = next;
+    const task = readFileSignature(this.filePath).then((next) => {
+      if (!this.disposed) this.baseline = next;
+    });
+    this.baselineReady = task;
+    await task;
   }
 
   private async checkStatChanged(): Promise<void> {
+    await this.baselineReady;
     if (this.disposed) return;
     const next = await readFileSignature(this.filePath);
     if (this.disposed || !next) return;
@@ -67,6 +77,10 @@ export class SourceFileWatcher implements vscode.Disposable {
     this.subscriptions.length = 0;
     this.watcher?.dispose();
   }
+}
+
+function escapeGlobPattern(segment: string): string {
+  return segment.replaceAll(/[[\]*?{}]/gu, (char) => `[${char}]`);
 }
 
 async function readFileSignature(filePath: string): Promise<FileStatSignature | undefined> {

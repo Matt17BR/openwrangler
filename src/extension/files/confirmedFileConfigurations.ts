@@ -156,7 +156,11 @@ function decodeFormatImportOptions(uri: vscode.Uri, value: unknown): ImportOptio
   const extension = fileExtension(uri);
   if (extension === ".csv" || extension === ".tsv") {
     if (
-      !hasExactKeys(value, ["delimiter", "encoding", "quoteChar", "hasHeader"], ["lineEnding"]) ||
+      !hasExactKeys(
+        value,
+        ["delimiter", "encoding", "quoteChar", "hasHeader"],
+        ["lineEnding", "skipRows", "decimalSeparator", "naValues", "commentPrefix", "rowLimit"]
+      ) ||
       !isSingleCharacter(value.delimiter) ||
       typeof value.encoding !== "string" ||
       value.encoding.trim().length === 0 ||
@@ -164,7 +168,26 @@ function decodeFormatImportOptions(uri: vscode.Uri, value: unknown): ImportOptio
       typeof value.hasHeader !== "boolean" ||
       (Object.prototype.hasOwnProperty.call(value, "lineEnding") &&
         value.lineEnding !== "lf" &&
-        value.lineEnding !== "cr")
+        value.lineEnding !== "cr") ||
+      (Object.prototype.hasOwnProperty.call(value, "skipRows") &&
+        (typeof value.skipRows !== "number" ||
+          !Number.isSafeInteger(value.skipRows) ||
+          value.skipRows < 0 ||
+          value.skipRows > 1_000_000)) ||
+      (Object.prototype.hasOwnProperty.call(value, "decimalSeparator") &&
+        value.decimalSeparator !== "." &&
+        value.decimalSeparator !== ",") ||
+      (value.decimalSeparator !== undefined && value.decimalSeparator === value.delimiter) ||
+      (Object.prototype.hasOwnProperty.call(value, "naValues") &&
+        (!Array.isArray(value.naValues) ||
+          value.naValues.length > 32 ||
+          value.naValues.some((entry) => typeof entry !== "string" || entry.length > 64))) ||
+      (Object.prototype.hasOwnProperty.call(value, "commentPrefix") && !isSingleCharacter(value.commentPrefix)) ||
+      (Object.prototype.hasOwnProperty.call(value, "rowLimit") &&
+        (typeof value.rowLimit !== "number" ||
+          !Number.isSafeInteger(value.rowLimit) ||
+          value.rowLimit < 1 ||
+          value.rowLimit > 10_000_000))
     ) {
       return undefined;
     }
@@ -173,7 +196,14 @@ function decodeFormatImportOptions(uri: vscode.Uri, value: unknown): ImportOptio
       encoding: value.encoding,
       quoteChar: value.quoteChar,
       hasHeader: value.hasHeader,
-      ...(value.lineEnding === "lf" || value.lineEnding === "cr" ? { lineEnding: value.lineEnding } : {})
+      ...(value.lineEnding === "lf" || value.lineEnding === "cr" ? { lineEnding: value.lineEnding } : {}),
+      ...(typeof value.skipRows === "number" ? { skipRows: value.skipRows } : {}),
+      ...(value.decimalSeparator === "." || value.decimalSeparator === ","
+        ? { decimalSeparator: value.decimalSeparator }
+        : {}),
+      ...(Array.isArray(value.naValues) ? { naValues: [...(value.naValues as string[])] } : {}),
+      ...(typeof value.commentPrefix === "string" ? { commentPrefix: value.commentPrefix } : {}),
+      ...(typeof value.rowLimit === "number" ? { rowLimit: value.rowLimit } : {})
     };
   }
   if (extension === ".xlsx" || extension === ".xls") {
@@ -217,7 +247,19 @@ function decodeFileConfiguration(
     return decoded ? { backend, backendPreference, ...library, importOptions: decoded } : undefined;
   }
   if (
-    (extension === ".parquet" || extension === ".jsonl" || extension === ".ndjson" || extension === ".json") &&
+    (extension === ".parquet" ||
+      extension === ".jsonl" ||
+      extension === ".ndjson" ||
+      extension === ".json" ||
+      extension === ".arrow" ||
+      extension === ".feather" ||
+      extension === ".ipc" ||
+      extension === ".rds" ||
+      extension === ".rda" ||
+      extension === ".rdata" ||
+      extension === ".sav" ||
+      extension === ".dta" ||
+      extension === ".sas7bdat") &&
     importOptions === undefined
   ) {
     return { backend, backendPreference, ...library };
@@ -242,7 +284,10 @@ function sameRegistry(
 }
 
 function cloneImportOptions(importOptions: ImportOptions): ImportOptions {
-  return { ...importOptions };
+  return {
+    ...importOptions,
+    ...(importOptions.naValues ? { naValues: [...importOptions.naValues] } : {})
+  };
 }
 
 function isDataBackend(value: unknown): value is DataBackend {

@@ -76,6 +76,10 @@ export function CsvImportBar({ source, busy, onApply, onClose }: CsvImportBarPro
       setError("Delimiter and quote character must differ.");
       return;
     }
+    if (delimiter === decimalSeparator) {
+      setError("Delimiter and decimal separator must differ.");
+      return;
+    }
     const skipRows = Number(skipRowsText.trim() || "0");
     if (!Number.isSafeInteger(skipRows) || skipRows < 0 || skipRows > 1_000_000) {
       setError("Skip rows must be an integer between 0 and 1,000,000.");

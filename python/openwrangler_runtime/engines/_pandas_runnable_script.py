@@ -78,7 +78,26 @@ def compile_pandas_runnable_script(
             read_args.append(f"quotechar={python_literal(quote_char)}")
         if source_options.get("hasHeader") is False:
             read_args.append("header=None")
-        if any(len(value.encode("utf-8")) > 1 for value in (delimiter, quote_char)):
+        decimal_separator = source_options.get("decimalSeparator")
+        if isinstance(decimal_separator, str) and decimal_separator != ".":
+            read_args.append(f"decimal={python_literal(decimal_separator)}")
+        skip_rows = source_options.get("skipRows")
+        if isinstance(skip_rows, int) and not isinstance(skip_rows, bool) and skip_rows > 0:
+            read_args.append(f"skiprows={skip_rows}")
+        comment_prefix = source_options.get("commentPrefix")
+        if isinstance(comment_prefix, str) and len(comment_prefix) == 1:
+            read_args.append(f"comment={python_literal(comment_prefix)}")
+        na_values = source_options.get("naValues")
+        if isinstance(na_values, list):
+            read_args.append(f"na_values={python_literal(na_values)}")
+            read_args.append("keep_default_na=False")
+        row_limit = source_options.get("rowLimit")
+        if isinstance(row_limit, int) and not isinstance(row_limit, bool) and row_limit > 0:
+            read_args.append(f"nrows={row_limit}")
+        if any(
+            isinstance(value, str) and len(value.encode("utf-8")) > 1
+            for value in (delimiter, quote_char, comment_prefix)
+        ):
             read_args.append('engine="python"')
         read_call = f"pd.read_csv(path{', ' + ', '.join(read_args) if read_args else ''})"
         allowed_literal = f'("{suffix}", "{suffix}.gz", "{suffix}.zst")'

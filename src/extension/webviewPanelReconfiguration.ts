@@ -9,7 +9,7 @@ import type {
   SessionOpenedResponse,
   SessionSource
 } from "../shared/protocol";
-import { engineLabel, isReadOnlySource, rLibraries } from "../shared/protocol";
+import { engineLabel, isFileDatasetSource, isReadOnlySource, rLibraries } from "../shared/protocol";
 import { stepReplaysOnEngine, type FileEngine } from "../shared/operations";
 import type { RecipePlan } from "../shared/recipes";
 import type {
@@ -21,6 +21,7 @@ import type {
 import { ImportCancelledError, promptImportOptions } from "./files/importOptions";
 import { dependencyGuardRecoveryGuidance } from "./pythonDependencyState";
 import { automaticBackends } from "./pythonEnvironmentModel";
+import { supportsRCsvImportOptions } from "./r/rProcessTransport";
 import { supportsRFileExecution } from "./r/rscriptPath";
 import type { ImportActivity } from "./rendererSynchronizationCoordinator";
 import { recipePanelError } from "./webviewPanelActions";
@@ -314,14 +315,15 @@ export async function runSourceFileReload(host: WebviewPanelReconfigurationHost,
   ) {
     return;
   }
-  await runDirectFileReconfiguration(host, generation, host.source, "Reloading file from disk…");
+  await runDirectFileReconfiguration(host, generation, host.source, "Reloading file from disk…", true);
 }
 
 async function runDirectFileReconfiguration(
   host: WebviewPanelReconfigurationHost,
   generation: number,
   nextSource: SessionSource,
-  activity: string
+  activity: string,
+  forceReload = false
 ): Promise<void> {
   if (host.opening) {
     host.cancelSessionOpen();
@@ -369,7 +371,8 @@ async function runDirectFileReconfiguration(
     targetBridge = await host.fileEngineBridge(nextSource, engine);
     if (host.disposed || generation !== host.openAttemptGeneration) return;
     const response = await host.reconfigureOnBridge(targetBridge, host.sessionId, host.sessionRevision, nextSource, {
-      cancellation: cancellation.token
+      cancellation: cancellation.token,
+      ...(forceReload ? { forceReload: true } : {})
     });
     if (response.kind === "sessionOpened") await host.adoptReconfiguredSession(response);
     if (host.disposed || generation !== host.openAttemptGeneration) return;
@@ -438,12 +441,21 @@ export async function runBackendChange(
     if (!from) return;
     const engines: FileEngine[] =
       source.kind === "file" ? automaticBackends(source).map((backend) => ({ backend })) : [];
-    if (
-      from.backend === "r" ||
-      (fileSourceUri(source)?.scheme === "file" &&
-        /\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path ?? "") &&
-        supportsRFileExecution())
-    ) {
+    const csvOptions = source.importOptions ?? {};
+    const rCsvCompatible =
+      supportsRCsvImportOptions(
+        csvOptions.delimiter ?? (/\.tsv$/iu.test(source.path ?? "") ? "\t" : ","),
+        csvOptions.quoteChar ?? '"',
+        csvOptions.encoding ?? "utf-8"
+      ) &&
+      (csvOptions.commentPrefix === undefined || /^[\t\x20-\x7e]$/u.test(csvOptions.commentPrefix));
+    const isSupportedRFileSource =
+      fileSourceUri(source)?.scheme === "file" &&
+      supportsRFileExecution() &&
+      (isFileDatasetSource(source) ||
+        (/\.(csv|tsv|parquet|jsonl|ndjson|xlsx|xls)$/iu.test(source.path ?? "") &&
+          (!/\.(csv|tsv)$/iu.test(source.path ?? "") || rCsvCompatible)));
+    if (from.backend === "r" || isSupportedRFileSource) {
       engines.push(...rLibraries.map((rLibrary) => ({ backend: "r" as const, rLibrary })));
     }
     const switches = engines.map((engine) => buildEngineSwitch(host.bridge, host.source, metadata, from, engine));

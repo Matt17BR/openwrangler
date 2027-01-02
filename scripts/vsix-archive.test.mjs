@@ -26,12 +26,17 @@ test("rejects VSIX artifacts and bundles above their size budgets", () => {
   const oversized = {
     extensionHostBundle: "x".repeat(VSIX_SIZE_BUDGETS.extensionHostBytes + 1),
     notebookRenderer: "x".repeat(VSIX_SIZE_BUDGETS.notebookRendererBytes + 1),
-    entrySizes: [["extension/media/webview.js", VSIX_SIZE_BUDGETS.webviewBytes + 1]]
+    entrySizes: [
+      ["extension/media/webview.js", VSIX_SIZE_BUDGETS.webviewBytes + 1],
+      ["extension/media/webview-extra.js", VSIX_SIZE_BUDGETS.webviewTotalJsBytes]
+    ]
   };
+  const oversizedWebviewTotal = VSIX_SIZE_BUDGETS.webviewBytes + 1 + VSIX_SIZE_BUDGETS.webviewTotalJsBytes;
   assert.deepEqual(inspectVsixSizeBudgets(oversized, VSIX_SIZE_BUDGETS.archiveBytes + 1), [
     `compressed VSIX is ${VSIX_SIZE_BUDGETS.archiveBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.archiveBytes}-byte budget.`,
     `extension/activate.js is ${VSIX_SIZE_BUDGETS.extensionHostBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.extensionHostBytes}-byte budget.`,
     `media/webview.js is ${VSIX_SIZE_BUDGETS.webviewBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.webviewBytes}-byte budget.`,
+    `media/webview*.js is ${oversizedWebviewTotal} bytes, over its ${VSIX_SIZE_BUDGETS.webviewTotalJsBytes}-byte budget.`,
     `media/notebookRenderer.js is ${VSIX_SIZE_BUDGETS.notebookRendererBytes + 1} bytes, over its ${VSIX_SIZE_BUDGETS.notebookRendererBytes}-byte budget.`
   ]);
 });
@@ -42,7 +47,10 @@ test("rejects a VSIX missing a budgeted entry", () => {
     notebookRenderer: "x".repeat(10),
     entrySizes: [["extension/activate.js", 10]]
   };
-  assert.deepEqual(inspectVsixSizeBudgets(missingWebview, 10), ["media/webview.js is missing from the VSIX archive."]);
+  assert.deepEqual(inspectVsixSizeBudgets(missingWebview, 10), [
+    "media/webview.js is missing from the VSIX archive.",
+    "media/webview*.js is missing from the VSIX archive."
+  ]);
 });
 
 test("uses the packaged extension version for installed-editor checks", () => {

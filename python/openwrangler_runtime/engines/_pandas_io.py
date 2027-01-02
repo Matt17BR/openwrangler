@@ -458,7 +458,10 @@ def _pandas_read_sqlite_table(path: str, table: str) -> tuple[list[str], list[tu
         raise EngineError("SQLite internal tables cannot be opened.")
     connection = None
     try:
-        connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True)
+        sqlite_uri = absolute.as_uri()
+        if sqlite_uri.startswith("file://") and not sqlite_uri.startswith("file:///"):
+            sqlite_uri = "file:////" + sqlite_uri[len("file://") :]
+        connection = sqlite3.connect(f"{sqlite_uri}?mode=ro", uri=True)
         connection.execute("PRAGMA query_only = ON")
         exists = connection.execute(
             "SELECT type FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?", [table]

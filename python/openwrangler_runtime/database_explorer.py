@@ -91,7 +91,10 @@ def list_database_objects(source: str | Path, backend: str, *, include_row_count
             raise ValueError(f"SQLite database file is not available: {path.name}")
         connection: sqlite3.Connection | None = None
         try:
-            connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+            sqlite_uri = path.as_uri()
+            if sqlite_uri.startswith("file://") and not sqlite_uri.startswith("file:///"):
+                sqlite_uri = "file:////" + sqlite_uri[len("file://") :]
+            connection = sqlite3.connect(f"{sqlite_uri}?mode=ro", uri=True)
             connection.execute("PRAGMA query_only = ON")
             rows = connection.execute(
                 "SELECT 'main', name, CASE type WHEN 'view' THEN 'view' ELSE 'table' END "

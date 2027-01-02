@@ -1236,9 +1236,7 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         report_progress("scan", f"Opening SQLite table {table} with DuckDB")
         try:
             with self._tracked_connection() as connection:
-                relation = connection.sql(
-                    f"SELECT * FROM sqlite_scan({_sql_literal(_literal_file_path(path))}, {_sql_literal(table)})"
-                )
+                relation = connection.sql(f"SELECT * FROM sqlite_scan({_sql_literal(path)}, {_sql_literal(table)})")
                 frame = _snapshot_native_relation(relation)
                 relation = None
             report_progress("scan", f"Opened SQLite table {table} with DuckDB")
@@ -1261,9 +1259,10 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         report_progress("scan", f"Opening local {resolution.format} table {resolution.base_path.name} with DuckDB")
         try:
             with self._tracked_connection() as connection:
-                relation = connection.sql(
-                    f"SELECT * FROM {scanner}({_sql_literal(_literal_file_path(str(resolution.base_path)))})"
-                )
+                scan_args = _sql_literal(str(resolution.base_path))
+                if resolution.format == "iceberg":
+                    scan_args = f"{scan_args}, allow_moved_paths = true"
+                relation = connection.sql(f"SELECT * FROM {scanner}({scan_args})")
                 frame = _snapshot_native_relation(relation)
                 relation = None
             report_progress("scan", f"Opened local {resolution.format} table {resolution.base_path.name} with DuckDB")
@@ -1292,7 +1291,7 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         )
         try:
             with self._tracked_connection() as connection:
-                literal = _sql_literal(_literal_file_path(remote.url))
+                literal = _sql_literal(remote.url)
                 if remote.format == "parquet":
                     relation = connection.sql(f"SELECT * FROM read_parquet({literal})")
                 else:
@@ -1324,6 +1323,7 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
         if self._dataset_memory_limit_mb is None:
             self.configure_source({"kind": "file", "path": path, "importOptions": options})
         files = list(resolution.files)
+        escaped_files = [_literal_file_path(item) for item in files]
         format_name = resolution.format
         report_progress(
             "scan",
@@ -1339,7 +1339,9 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
                     )
 
                     def read_dataset_parquet() -> Any:
-                        relation = connection.read_parquet(files, hive_partitioning=resolution.hive_partitioning)
+                        relation = connection.read_parquet(
+                            escaped_files, hive_partitioning=resolution.hive_partitioning
+                        )
                         existing = [str(name) for name in relation.columns]
                         if partition_columns and all(name in existing for name in partition_columns):
                             ordered = [name for name in existing if name not in partition_columns]
@@ -1355,7 +1357,7 @@ class DuckDBEngine(_DuckDBFillMissingMixin, DataFrameEngine):
                 else:
                     delimiter = "\t" if format_name == "tsv" else ","
                     frame = _snapshot_relation_factory(
-                        lambda: connection.read_csv(files, delimiter=delimiter, quotechar='"', header=True)
+                        lambda: connection.read_csv(escaped_files, delimiter=delimiter, quotechar='"', header=True)
                     )
         except EngineError:
             raise

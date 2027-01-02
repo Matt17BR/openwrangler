@@ -359,7 +359,11 @@ export async function runReconfigureFileSession(
       ? session.backendPreference !== undefined
       : nextBackendPreference !== undefined &&
         (session.backendPreference !== nextBackendPreference || session.metadata.backend !== nextBackendPreference));
-  if (isDeepStrictEqual(session.openRequest.source.importOptions, source.importOptions) && !backendSelectionChanged) {
+  if (
+    !options?.forceReload &&
+    isDeepStrictEqual(session.openRequest.source.importOptions, source.importOptions) &&
+    !backendSelectionChanged
+  ) {
     return protocolError(
       "import_options_unchanged",
       "The selected import options and dataframe engine are already active.",

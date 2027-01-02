@@ -13,6 +13,7 @@ import {
   inspectReleaseMetadata
 } from "./release-metadata.mjs";
 import { verifyPublishedExtension } from "./verify-published-extension.mjs";
+import { requiredVsixEntries } from "./vsix-contents.mjs";
 
 function makeMinimalVsix(manifest, previewProperty = "") {
   const zip = new ZipFile();
@@ -36,11 +37,9 @@ function makeMinimalVsix(manifest, previewProperty = "") {
     ["extension/media/action-icon-light.svg", "<svg></svg>"],
     ["extension/media/activity-icon.svg", "<svg></svg>"],
     ["extension/media/icon.png", "icon"],
-    ["extension/r/openwrangler_runtime/frame_contract.R", "f <- function(x) x\n"],
-    ["extension/r/openwrangler_runtime/interactive_agent.R", "a <- list()\n"],
-    ["extension/r/openwrangler_runtime/kernel_agent.R", "k <- list()\n"],
-    ["extension/r/openwrangler_runtime/kernel_exports.R", "e <- list()\n"],
-    ["extension/r/openwrangler_runtime/process_agent.R", 'quit(save = "no")\n'],
+    ...requiredVsixEntries
+      .filter((entry) => entry.startsWith("extension/r/openwrangler_runtime/"))
+      .map((entry) => [entry, "x <- 1\n"]),
     ["extension/python/openwrangler_runtime/dependency_guard.py", "pass\n"],
     ["extension/python/openwrangler_runtime/dependency_integrity.py", "pass\n"],
     ["extension/python/openwrangler_runtime/trusted_pickle_to_parquet.py", "pass\n"],

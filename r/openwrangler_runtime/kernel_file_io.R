@@ -20,6 +20,29 @@ openwrangler_r_kernel_file_io_attach <- function(envir) {
     file_size <- base::file.info(path)$size
     if (base::is.na(file_size)) base::readBin(path, "raw", n = 1L)
     if (file_size <= 0) fail()
+    if (file_size >= 2147483647) {
+      if (!(encoding %in% c("utf-8", "utf8"))) encoding_fail()
+      na_tokens <- if (base::is.null(na_values)) base::c("", "NA") else base::as.character(na_values)
+      return(base::tryCatch({
+        first_width <- base::length(base::scan(
+          path, what = base::character(), sep = delimiter, quote = quote_char,
+          comment.char = comment_prefix, skip = skip_rows, nlines = 1L, quiet = TRUE, multi.line = TRUE,
+          blank.lines.skip = TRUE, na.strings = base::character(), encoding = "UTF-8"
+        ))
+        if (first_width > maximum_columns) too_wide(base::format(first_width, big.mark = ","))
+        df <- utils::read.table(
+          path, header = header, sep = delimiter, quote = quote_char, dec = decimal_separator,
+          skip = skip_rows, nrows = row_limit,
+          row.names = NULL, fill = FALSE, comment.char = comment_prefix, check.names = FALSE, stringsAsFactors = FALSE,
+          blank.lines.skip = TRUE, na.strings = na_tokens, numerals = "no.loss", encoding = "UTF-8"
+        )
+        if (base::ncol(df) > maximum_columns) too_wide(base::format(base::ncol(df), big.mark = ","))
+        if (base::ncol(df) != first_width) fail()
+        df
+      }, error = function(error) {
+        if (base::inherits(error, "openwrangler_csv_too_wide")) base::stop(error) else fail()
+      }))
+    }
     raw_bytes <- base::readBin(path, "raw", n = base::as.integer(file_size) + 1L)
     if (!base::length(raw_bytes)) fail()
 

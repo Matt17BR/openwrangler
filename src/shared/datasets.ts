@@ -48,7 +48,12 @@ export function splitDatasetGlobPattern(
   const segments = normalized.split("/");
   const wildcardIndex = segments.findIndex((segment) => DATASET_GLOB_METACHARACTER.test(segment));
   if (wildcardIndex <= 0) return undefined;
-  const base = segments.slice(0, wildcardIndex).join("/");
+  let base = segments.slice(0, wildcardIndex).join("/");
+  if (base === "" && normalized.startsWith("/")) {
+    base = "/";
+  } else if (/^[A-Za-z]:$/u.test(base)) {
+    base = `${base}/`;
+  }
   if (!base) return undefined;
   const glob = segments.slice(wildcardIndex).join("/");
   return isValidDatasetGlob(glob) ? { base, glob } : undefined;

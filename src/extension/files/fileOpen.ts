@@ -861,7 +861,17 @@ export const registerFileCommands = (
       });
       const selected = files?.[0];
       if (!selected || disposed || !captured.isCurrent() || !(await validateFileTarget(selected))) return;
-      const source = fileSource(selected, captured.importOptions);
+      const targetExt = normalizedFileExtension(selected.fsPath);
+      const capturedIsDelimited =
+        captured.importOptions?.delimiter !== undefined ||
+        captured.importOptions?.encoding !== undefined ||
+        captured.importOptions?.quoteChar !== undefined ||
+        captured.importOptions?.hasHeader !== undefined;
+      const targetImportOptions =
+        capturedIsDelimited && (targetExt === ".csv" || targetExt === ".tsv")
+          ? captured.importOptions
+          : await detectImportOptions(selected);
+      const source = fileSource(selected, targetImportOptions);
       let targetBridge: OpenWranglerBridge | undefined;
       let handedOff = false;
       try {

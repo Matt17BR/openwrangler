@@ -211,6 +211,36 @@ describe("confirmed file configurations", () => {
     }
   );
 
+  it("round-trips advanced CSV import options and R/Arrow format backend pins", async () => {
+    const workspaceState = new MemoryMemento();
+    const csvUri = vscode.Uri.file("/workspace/eu.csv.gz");
+    const importOptions = {
+      delimiter: ";",
+      encoding: "utf-8",
+      quoteChar: '"',
+      hasHeader: true,
+      skipRows: 2,
+      decimalSeparator: "," as const,
+      naValues: ["NA", "-"],
+      commentPrefix: "#",
+      rowLimit: 500
+    };
+    await rememberConfirmedFileConfiguration(workspaceState, csvUri, importOptions, "polars", "polars");
+    expect(confirmedFileConfiguration(workspaceState, csvUri)).toEqual({
+      backend: "polars",
+      backendPreference: "polars",
+      importOptions
+    });
+
+    const rdsUri = vscode.Uri.file("/workspace/model.rds");
+    await rememberConfirmedFileConfiguration(workspaceState, rdsUri, undefined, "r", "r", "dplyr");
+    expect(confirmedFileConfiguration(workspaceState, rdsUri)).toEqual({
+      backend: "r",
+      rLibrary: "dplyr",
+      backendPreference: "r"
+    });
+  });
+
   it.each([undefined, null, "CR", "crlf", "", {}, false])(
     "refuses malformed stored line-ending intent %j",
     async (lineEnding) => {

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { REQUIRED_R_RUNTIME_FILES } from "../extension/r/rKernelRuntimeBundle";
 import {
   inspectNotebookRendererBundle,
   inspectPackagedReadmeSource,
@@ -267,14 +268,11 @@ describe("VSIX production entry allowlist", () => {
 
   it("requires every R runtime contract file in VSIX entries", () => {
     const withoutR = requiredVsixEntries.filter((entry) => !entry.startsWith("extension/r/openwrangler_runtime/"));
+    const expectedR = [...REQUIRED_R_RUNTIME_FILES, "interactive_agent.R", "process_agent.R"]
+      .map((name) => `extension/r/openwrangler_runtime/${name}`)
+      .sort();
 
-    expect(inspectVsixEntries(withoutR).missing).toEqual([
-      "extension/r/openwrangler_runtime/frame_contract.R",
-      "extension/r/openwrangler_runtime/interactive_agent.R",
-      "extension/r/openwrangler_runtime/kernel_agent.R",
-      "extension/r/openwrangler_runtime/kernel_exports.R",
-      "extension/r/openwrangler_runtime/process_agent.R"
-    ]);
+    expect(inspectVsixEntries(withoutR).missing).toEqual(expectedR);
   });
 });
 

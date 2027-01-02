@@ -20,6 +20,7 @@ export const VSIX_SIZE_BUDGETS = Object.freeze({
   archiveBytes: 2.5 * MIB,
   extensionHostBytes: 1_450_000,
   webviewBytes: 800 * KIB,
+  webviewTotalJsBytes: 1_400 * KIB,
   notebookRendererBytes: 90 * KIB
 });
 
@@ -27,10 +28,19 @@ export function inspectVsixSizeBudgets(payload, archiveBytes) {
   const entrySizes = new Map(payload.entrySizes);
   const measureBytes = (value) =>
     typeof value === "string" || Buffer.isBuffer(value) ? Buffer.byteLength(value) : undefined;
+  let webviewTotalJsBytes = 0;
+  let hasWebviewJs = false;
+  for (const [entry, size] of entrySizes) {
+    if (/^extension\/media\/webview(?:-[A-Za-z0-9_-]+)?\.js$/u.test(entry) && typeof size === "number") {
+      webviewTotalJsBytes += size;
+      hasWebviewJs = true;
+    }
+  }
   const measured = [
     ["compressed VSIX", archiveBytes, VSIX_SIZE_BUDGETS.archiveBytes],
     ["extension/activate.js", measureBytes(payload.extensionHostBundle), VSIX_SIZE_BUDGETS.extensionHostBytes],
     ["media/webview.js", entrySizes.get("extension/media/webview.js"), VSIX_SIZE_BUDGETS.webviewBytes],
+    ["media/webview*.js", hasWebviewJs ? webviewTotalJsBytes : undefined, VSIX_SIZE_BUDGETS.webviewTotalJsBytes],
     ["media/notebookRenderer.js", measureBytes(payload.notebookRenderer), VSIX_SIZE_BUDGETS.notebookRendererBytes]
   ];
   return measured.flatMap(([name, bytes, budget]) => {
