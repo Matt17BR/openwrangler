@@ -360,7 +360,7 @@ def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_ac
         clean_data = _compile_fn(code)
         reused_source = duckdb.sql("SELECT * FROM (VALUES (10::BIGINT), (20)) t(revenue)")
         original_fetchall = duckdb.DuckDBPyRelation.fetchall
-        original_fetchone = duckdb.DuckDBPyRelation.fetchone
+        original_fetchone = getattr(duckdb.DuckDBPyRelation, "fetchone", None)
         fetches = 0
 
         def guarded_fetchall(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -368,13 +368,15 @@ def test_generated_duckdb_code_omits_defensive_preamble_stays_lazy_and_reuses_ac
             fetches += 1
             return original_fetchall(self, *args, **kwargs)
 
-        def guarded_fetchone(self: Any, *args: Any, **kwargs: Any) -> Any:
-            nonlocal fetches
-            fetches += 1
-            return original_fetchone(self, *args, **kwargs)
-
         monkeypatch.setattr(duckdb.DuckDBPyRelation, "fetchall", guarded_fetchall)
-        monkeypatch.setattr(duckdb.DuckDBPyRelation, "fetchone", guarded_fetchone)
+        if original_fetchone is not None:
+
+            def guarded_fetchone(self: Any, *args: Any, **kwargs: Any) -> Any:
+                nonlocal fetches
+                fetches += 1
+                return original_fetchone(self, *args, **kwargs)
+
+            monkeypatch.setattr(duckdb.DuckDBPyRelation, "fetchone", guarded_fetchone)
         reused = clean_data(reused_source)
         assert isinstance(reused, duckdb.DuckDBPyRelation)
         assert fetches == 0

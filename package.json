@@ -75,7 +75,7 @@
     "build:webview": "node scripts/build-webviews.mjs",
     "typecheck": "tsc -p tsconfig.extension.json --noEmit && tsc -p tsconfig.webview.json --noEmit",
     "lint": "eslint .",
-    "lint:python": "node scripts/run-python.mjs -m ruff check python && node scripts/run-python.mjs -m ruff format --check python && node scripts/run-pyright.mjs python",
+    "lint:python": "node scripts/run-python.mjs -m ruff check python && node scripts/run-python.mjs -m ruff format --check python && node scripts/run-pyright.mjs -p python",
     "format:check": "prettier --check .",
     "format:write": "prettier --write .",
     "docs:check": "node scripts/check-docs.mjs",

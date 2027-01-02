@@ -1787,7 +1787,10 @@ def test_polars_sorted_lazy_pages_read_their_rows_by_stored_private_ids(monkeypa
     # Only sorted views from filter_view read by ID, and closing deletes the stored order.
     engine.close()
     assert engine._sorted_order is None and not stored.exists()
-    assert engine.page(source.sort("key"), 5, 7)["rows"] == engine.page(source.sort("key").collect(), 5, 7)["rows"]
+    assert (
+        engine.page(source.sort("key", maintain_order=True), 5, 7)["rows"]
+        == engine.page(source.sort("key", maintain_order=True).collect(), 5, 7)["rows"]
+    )
     assert engine._sorted_order is None
 
 
@@ -4608,11 +4611,16 @@ def test_polars_format_datetime_preserves_native_lazy_error_timing(population: s
     namespace: dict[str, Any] = {}
     exec(engine.compile_plan([operation]), namespace)
     generated = namespace["clean_data"](frame)
+    native_raises = False
+    try:
+        frame.with_columns(pl.col("date").dt.to_string("%Q").alias("formatted")).collect()
+    except pl.exceptions.PolarsError:
+        native_raises = True
     for result in (live, generated):
         assert isinstance(result, pl.LazyFrame)
         assert result.collect_schema() == {"pos": pl.Int64, "date": pl.Date, "formatted": pl.String}
         assert result.select("pos").collect().equals(source.select("pos"))
-        if population == "values":
+        if population == "values" or native_raises:
             with pytest.raises(pl.exceptions.PolarsError):
                 result.collect()
         else:

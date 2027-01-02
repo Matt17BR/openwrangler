@@ -151,7 +151,22 @@ def assert_same_result(engine: Any, live: Any, generated: Any) -> None:
         live_types = [(c["name"], c["type"]) for c in engine.schema(live)]
         gen_types = [(c["name"], c["type"]) for c in engine.schema(generated)]
         assert live_types == gen_types
-        pd.testing.assert_frame_equal(live, generated, check_dtype=False)
+        left, right = live.copy(deep=False), generated.copy(deep=False)
+        for index in range(len(left.columns)):
+            left_col, right_col = left.iloc[:, index], right.iloc[:, index]
+            if (
+                isinstance(left_col.dtype, pd.Float64Dtype)
+                and not isinstance(right_col.dtype, pd.Float64Dtype)
+                and pd.api.types.is_float_dtype(right_col.dtype)
+            ):
+                left.isetitem(index, left_col.astype("float64"))
+            elif (
+                isinstance(right_col.dtype, pd.Float64Dtype)
+                and not isinstance(left_col.dtype, pd.Float64Dtype)
+                and pd.api.types.is_float_dtype(left_col.dtype)
+            ):
+                right.isetitem(index, right_col.astype("float64"))
+        pd.testing.assert_frame_equal(left, right, check_dtype=False)
         return
     if isinstance(engine, PolarsEngine):
         live = live.collect() if isinstance(live, pl.LazyFrame) else live

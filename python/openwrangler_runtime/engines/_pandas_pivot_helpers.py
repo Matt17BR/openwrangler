@@ -70,4 +70,5 @@ def _open_wrangler_pivot_wider_result(df, prepared, names, values, *, scalar_val
         if target:
             output.iloc[target] = values.loc[mask].array
         result[output_name] = output.array
+    result.columns = pd.Index(list(result.columns), dtype="object", tupleize_cols=False)
     return result.reset_index(drop=True)

@@ -228,7 +228,7 @@ def _pandas_numeric_filter(series: Any, method: str, values: Sequence[Any], dura
         denominator = 1
         if isinstance(item, np.floating):
             try:
-                item, denominator = item.as_integer_ratio()
+                item, denominator = cast(Any, item).as_integer_ratio()
             except (OverflowError, ValueError):
                 item = float(item)
         if method == "isin":
@@ -409,7 +409,7 @@ def _pandas_numeric_key_value(value: Any) -> Any:
                 return native
         else:
             try:
-                numerator, denominator = value.as_integer_ratio()
+                numerator, denominator = cast(Any, value).as_integer_ratio()
             except (ValueError, OverflowError):
                 pass
             else:

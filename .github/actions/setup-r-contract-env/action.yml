@@ -3,16 +3,25 @@ description: Configure R and cached Posit Package Manager contract packages on U
 
 inputs:
   r-version:
-    description: Exact R version to install
+    description: R version to install (for example "release" or "4.4.3")
     required: true
   r-minor:
-    description: Major.minor R version for P3M binary repository and cache key
-    required: true
+    description: Optional major.minor R version override for P3M binary repository and cache key
+    required: false
+    default: ""
+  p3m-snapshot:
+    description: Posit Package Manager CRAN snapshot date or "latest"
+    required: false
+    default: "latest"
+  use-cache:
+    description: Whether to restore/save the GitHub Actions R library cache
+    required: false
+    default: "true"
 
 outputs:
   r-libs-user:
     description: Path to the cached R contract library
-    value: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
+    value: ${{ steps.resolve_r.outputs.r-libs-user }}
 
 runs:
   using: composite
@@ -28,6 +37,25 @@ runs:
       with:
         r-version: ${{ inputs.r-version }}
         use-public-rspm: false
+    - id: resolve_r
+      name: Resolve R minor version and cache key
+      shell: bash
+      env:
+        INPUT_R_MINOR: ${{ inputs.r-minor }}
+        INPUT_SNAPSHOT: ${{ inputs.p3m-snapshot }}
+      run: |
+        r_minor="$INPUT_R_MINOR"
+        if [ -z "$r_minor" ]; then
+          r_minor=$(Rscript --vanilla -e 'cat(R.version$major, strsplit(R.version$minor, ".", fixed = TRUE)[[1]][1], sep = ".")')
+        fi
+        cache_epoch="$INPUT_SNAPSHOT"
+        if [ "$cache_epoch" = "latest" ]; then
+          cache_epoch="latest-$(date -u +%Y-%m)"
+        fi
+        libs_dir="$RUNNER_TEMP/openwrangler-r-contract-${r_minor}-library"
+        echo "r-minor=${r_minor}" >> "$GITHUB_OUTPUT"
+        echo "cache-key=openwrangler-r-contract-ubuntu24-r${r_minor}-${cache_epoch}" >> "$GITHUB_OUTPUT"
+        echo "r-libs-user=${libs_dir}" >> "$GITHUB_OUTPUT"
     - name: Install the R lock's system requirement
       shell: bash
       run: |
@@ -35,20 +63,22 @@ runs:
         sudo apt-get install --yes --no-install-recommends libx11-dev
         dpkg-query --show --showformat='libx11-dev=${Version}\n' libx11-dev
     - name: Cache R contract library
+      if: ${{ inputs.use-cache == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
-        key: openwrangler-r-contract-ubuntu24-r${{ inputs.r-minor }}-2026-08-14
-    - name: Install R contract packages from P3M snapshot
+        path: ${{ steps.resolve_r.outputs.r-libs-user }}
+        key: ${{ steps.resolve_r.outputs.cache-key }}
+    - name: Install R contract packages from P3M
       shell: bash
       env:
-        R_LIBS_USER: ${{ runner.temp }}/openwrangler-r-contract-${{ inputs.r-minor }}-library
-        R_MINOR: ${{ inputs.r-minor }}
+        R_LIBS_USER: ${{ steps.resolve_r.outputs.r-libs-user }}
+        R_MINOR: ${{ steps.resolve_r.outputs.r-minor }}
+        P3M_SNAPSHOT: ${{ inputs.p3m-snapshot }}
       run: |
         mkdir -p "$R_LIBS_USER"
         Rscript --vanilla -e '
           pkgs <- c("jsonlite", "tibble", "readr", "dplyr", "data.table", "bit64", "rlang", "arrow", "clock", "nanoparquet", "readxl", "collapse")
           missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)]
-          if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = sprintf("https://packagemanager.posit.co/cran/2026-08-14/bin/linux/noble-x86_64/%s", Sys.getenv("R_MINOR")), Ncpus = 2L)
+          if (length(missing)) install.packages(missing, lib = Sys.getenv("R_LIBS_USER"), repos = sprintf("https://packagemanager.posit.co/cran/%s/bin/linux/noble-x86_64/%s", Sys.getenv("P3M_SNAPSHOT"), Sys.getenv("R_MINOR")), Ncpus = 2L)
           stopifnot(all(vapply(pkgs, requireNamespace, logical(1L), quietly = TRUE)))
         '

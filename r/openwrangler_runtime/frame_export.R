@@ -600,7 +600,7 @@ openwrangler_r_frame_export_attach <- function(envir) {
           })
           names(columns) <- paste0("column_", seq_along(columns))
           table <- do.call(arrow::Table$create, columns)$RenameColumns(names(frame))
-          arrow::write_feather(table, target_path)
+          arrow::write_ipc_file(table, target_path)
         },
         openwrangler_r_frame_error = function(error) stop(error),
         error = function(error) {

@@ -28,7 +28,7 @@ jobs:
           - os: macos-latest
             python: "3.12"
           - os: windows-latest
-            python: "3.14"
+            python: "3.15"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,7 +135,56 @@ jobs:
         with:
           r-version: "4.4.3"
           r-minor: "4.4"
+          p3m-snapshot: "2026-08-14"
       - run: npm run test:r-contract
+        env:
+          R_LIBS_USER: ${{ steps.r_env.outputs.r-libs-user }}
+
+  python-3-10-compat:
+    name: Scheduled Python 3.10 compatibility
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.installed_only != true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-python
+        with:
+          python-version: "3.10"
+          install: -e "python[dev]"
+      - name: Pin Pandas 2.x and dateutil 2.x on Python 3.10
+        run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3"
+      - name: Run Python 3.10 contract suite
+        env:
+          OMP_NUM_THREADS: "1"
+          ARROW_IO_THREADS: "1"
+        run: python -m pytest python/tests -n auto --dist loadfile -q
+
+  live-upstream-canary:
+    name: Weekly uncached upstream canary (latest Python + R release)
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.installed_only != true) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-node
+      - uses: ./.github/actions/setup-python
+        with:
+          python-version: "3.15"
+          cache: none
+          install: -e "python[dev]"
+      - id: r_env
+        uses: ./.github/actions/setup-r-contract-env
+        with:
+          r-version: "release"
+          p3m-snapshot: "latest"
+          use-cache: "false"
+      - name: Run uncached Python contracts against live PyPI
+        env:
+          OMP_NUM_THREADS: "1"
+          ARROW_IO_THREADS: "1"
+        run: python -m pytest python/tests -n auto --dist loadfile -q
+      - name: Run uncached native R contracts against live P3M
+        run: npm run test:r-contract
         env:
           R_LIBS_USER: ${{ steps.r_env.outputs.r-libs-user }}
 

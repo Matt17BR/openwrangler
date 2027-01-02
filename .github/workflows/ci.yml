@@ -118,10 +118,8 @@ jobs:
       - id: python_runtime
         uses: ./.github/actions/setup-python
         with:
-          python-version: "3.10"
+          python-version: "3.15"
           install: -e "python[dev]"
-      - name: Pin Pandas 2.x and dateutil 2.x on Python 3.10
-        run: python -m pip install "pandas>=2.2,<3.0" "python-dateutil<3"
       - name: Python lint and formatting
         if: ${{ matrix.shard == 1 }}
         run: |
@@ -129,7 +127,7 @@ jobs:
           python -m ruff format --check python
       - name: Python types
         if: ${{ matrix.shard == 1 }}
-        run: node scripts/run-pyright.mjs python
+        run: node scripts/run-pyright.mjs -p python
         env:
           OPEN_WRANGLER_PYTHON: ${{ steps.python_runtime.outputs.python-path }}
       - name: Python tests (shard ${{ matrix.shard }}/2)
@@ -201,8 +199,7 @@ jobs:
       - id: r_env
         uses: ./.github/actions/setup-r-contract-env
         with:
-          r-version: "4.6.2"
-          r-minor: "4.6"
+          r-version: "release"
       - name: Native R shard
         run: node scripts/run-r-contract-tests.mjs --shard "$R_CONTRACT_SHARD"
         env:

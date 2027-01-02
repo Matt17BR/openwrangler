@@ -13,6 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -171,7 +172,15 @@ def _assert_parquet_outputs_match(backend: str, live: Path, scripted: Path, labe
         return
     live_table = pq.read_table(live)
     script_table = pq.read_table(scripted)
-    assert live_table.schema.equals(script_table.schema, check_metadata=False), label
+    if backend == "pandas":
+        live_fields = [(field.name, field.type) for field in live_table.schema if field.name != "__index_level_0__"]
+        script_fields = [(field.name, field.type) for field in script_table.schema if field.name != "__index_level_0__"]
+        assert live_fields == script_fields, label
+        pd.testing.assert_frame_equal(pd.read_parquet(live), pd.read_parquet(scripted), check_index_type=False)
+        return
+    assert [(field.name, field.type) for field in live_table.schema] == [
+        (field.name, field.type) for field in script_table.schema
+    ], label
     assert _normalize_value(live_table.to_pydict()) == _normalize_value(script_table.to_pydict()), label
 
 

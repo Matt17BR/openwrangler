@@ -43,8 +43,8 @@ from .base import (
 def _compose_sql(source_sql: str, query: str) -> str:
     stripped = query.lstrip()
     if stripped.upper().startswith("WITH "):
-        return f"WITH ow AS ({source_sql}), {stripped[5:]}"
-    return f"WITH ow AS ({source_sql}) {query}"
+        return f"WITH ow AS ({source_sql}\n), {stripped[5:]}"
+    return f"WITH ow AS ({source_sql}\n) {query}"
 
 
 def _json_reader_is_unavailable(error: Exception) -> bool:

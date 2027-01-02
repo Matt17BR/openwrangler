@@ -539,7 +539,7 @@ def _add_pandas_window_helper(script: GeneratedScript, *, function: str, has_par
                 "            taken = series.take(safe).astype('boolean').set_axis(index)",
                 "            return taken.mask(missing, pd.NA)",
                 "        taken = series.take(safe).set_axis(index)",
-                "        return taken.mask(missing)",
+                "        return taken.mask(missing, None) if dtype == object else taken.mask(missing)",
             ]
         )
 

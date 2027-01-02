@@ -202,8 +202,8 @@ run_runnable_and_compare <- function(
       )
     } else if (extension %in% c("feather", "ipc")) {
       assert_identical(
-        as.data.frame(arrow::read_feather(scripted)),
-        as.data.frame(arrow::read_feather(live)),
+        as.data.frame(arrow::read_ipc_file(scripted)),
+        as.data.frame(arrow::read_ipc_file(live)),
         paste(label, "Feather output differs from live export")
       )
     } else if (identical(extension, "xlsx")) {

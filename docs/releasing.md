@@ -24,6 +24,9 @@ Before opening the release-only PR:
    first.
 2. Only rerun performance benchmarks when file-opening, profiling, or large-dataset hot paths changed. Record the
    Open Wrangler version the numbers were measured on; do not inspect Microsoft Data Wrangler package contents.
+3. Verify current stable Python, R, and runtime package versions against live upstream registries (PyPI, CRAN,
+   python.org) and confirm the weekly `cross-platform.yml` upstream canary is green. Never assume version numbers in
+   repo docs or CI are current without checking.
 
 ## Version and channel policy
 

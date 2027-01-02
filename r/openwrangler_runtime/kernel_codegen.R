@@ -933,14 +933,14 @@ openwrangler_r_kernel_codegen_attach <- function(envir) {
         ),
         "    }",
         "    writexl::write_xlsx(frame, path)",
-        "  } else arrow::write_feather(arrow_table(frame), path)",
+        "  } else arrow::write_ipc_file(arrow_table(frame), path)",
         "}"
       )
     } else {
       other_lines <- c(
         "write_other <- function(frame, path, extension) {",
         "  if (identical(extension, \"xlsx\")) writexl::write_xlsx(as.data.frame(frame), path)",
-        "  else arrow::write_feather(as.data.frame(frame), path)",
+        "  else arrow::write_ipc_file(as.data.frame(frame), path)",
         "}"
       )
     }

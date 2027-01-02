@@ -460,7 +460,7 @@ def _pandas_profile_numeric_sum(series: Any, semantic_type: str) -> Any:
         return None
     try:
         return _pandas_exact_decimal_sum(series) + _pandas_decimal_zero(series)
-    except (DecimalException, ValueError):
+    except (DecimalException, ValueError, OverflowError, MemoryError):
         return None
 
 

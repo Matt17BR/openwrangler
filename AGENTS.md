@@ -9,11 +9,11 @@ npm run check                          # Prettier, ESLint, Ruff, Pyright, protoc
 npm test                               # Script, Vitest, and Python tests
 npm run build                          # Build extension + webviews
 npm run package:dev                    # Build local openwrangler-dev.vsix
-pytest python/tests                    # Python runtime tests (run with Python 3.10-3.14 venv)
+pytest python/tests                    # Python runtime tests (Python 3.10 or newer venv)
 OPEN_WRANGLER_R_FRAME_CASE=profiling Rscript r/tests/frame_contract.R
 ```
 
-Set `OPEN_WRANGLER_PYTHON` to an absolute Python 3.10-3.14 executable (or prepare `.venv`) before running `npm run check`.
+Set `OPEN_WRANGLER_PYTHON` to an absolute Python 3.10+ executable (or prepare `.venv`) before running `npm run check`.
 
 ## Architecture
 
@@ -39,6 +39,7 @@ Keep behavior in its owning layer. Change shared contracts explicitly and regene
 - **Codebase over prose:** Prefer types, assertions, linters, and focused tests over long markdown instructions. Do not append bugfix diaries to architecture docs.
 - **Minimal, verified diffs:** Fix root causes in the owning layer. Measure performance-sensitive changes empirically on representative inputs before keeping them.
 - **Public prose:** Follow `docs/writing-style.md` (concise maintainer voice, no em dashes or en dashes).
+- **Upstream version freshness:** Before auditing dependencies or cutting a release, query live upstream registries (PyPI, CRAN/R, python.org) rather than assuming version pins in the repo or model memory are current. Do not add upper version ceilings to user-facing runtime requirements unless a specific release is proven broken (prefer targeted `!=x.y.z` exclusions).
 - **Release boundary:** Land product and doc changes before a release PR. Follow `docs/releasing.md` and never rebuild or retag a candidate once qualification begins.
 
 ## Docs

@@ -412,15 +412,25 @@ def test_pandas_row_axis_formatter_bounds_decimal_text_before_canonical_allocati
     assert pandas_row_axis._pandas_row_axis_value(exact_boundary, "Pandas row-index label") == "1" * 1_024
     assert canonicalized == [exact_boundary]
 
-    for oversized in (Decimal("1" * 1_025), Decimal("1" * 10_000)):
-        with pytest.raises(EngineError, match="exceeds 1024 characters"):
-            pandas_row_axis._pandas_row_axis_value(oversized, "Pandas row-index label")
-    with pytest.raises(EngineError, match="exceeds 1024 characters"):
-        pandas_row_axis._pandas_row_axis_value({Decimal("1" * 1_025): "value"}, "Pandas row-index label")
-    assert canonicalized == [exact_boundary]
+    import sys
 
-    assert pandas_row_axis._pandas_row_axis_value(Decimal("1E+999999"), "Pandas row-index label") == "1E+999999"
-    assert pandas_row_axis._pandas_row_axis_value(Decimal("NaN" + ("1" * 10_000)), "Pandas row-index label") == "null"
+    previous_max_digits = sys.get_int_max_str_digits()
+    if previous_max_digits and previous_max_digits < 10_000:
+        sys.set_int_max_str_digits(10_000)
+    try:
+        for oversized in (Decimal("1" * 1_025), Decimal("1" * 10_000)):
+            with pytest.raises(EngineError, match="exceeds 1024 characters"):
+                pandas_row_axis._pandas_row_axis_value(oversized, "Pandas row-index label")
+        with pytest.raises(EngineError, match="exceeds 1024 characters"):
+            pandas_row_axis._pandas_row_axis_value({Decimal("1" * 1_025): "value"}, "Pandas row-index label")
+        assert canonicalized == [exact_boundary]
+
+        assert pandas_row_axis._pandas_row_axis_value(Decimal("1E+999999"), "Pandas row-index label") == "1E+999999"
+        assert (
+            pandas_row_axis._pandas_row_axis_value(Decimal("NaN" + ("1" * 10_000)), "Pandas row-index label") == "null"
+        )
+    finally:
+        sys.set_int_max_str_digits(previous_max_digits)
 
 
 @pytest.mark.parametrize("key", [1, Decimal("2")])
