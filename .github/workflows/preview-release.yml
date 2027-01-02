@@ -79,7 +79,7 @@ jobs:
           install: "false"
       - uses: ./.github/actions/setup-python
         with:
-          python-version: "3.10"
+          python-version: "3.15"
       - id: daily_source
         name: Prepare dated preview version
         run: node scripts/prepare-daily-preview.mjs
@@ -157,7 +157,8 @@ jobs:
           path: canonical-release
       - name: Verify preview checksum
         run: (cd canonical-release && sha256sum -c openwrangler.vsix.sha256)
-      - name: Publish GitHub Pre-release
+      - id: publish_preview
+        name: Publish GitHub Pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -168,6 +169,7 @@ jobs:
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Preview release $RELEASE_TAG already exists; skipping creation."
+            echo "created=false" >> "$GITHUB_OUTPUT"
           else
             gh release create "$RELEASE_TAG" \
               canonical-release/openwrangler.vsix \
@@ -177,8 +179,10 @@ jobs:
               --prerelease \
               --title "Open Wrangler $VERSION (Preview)" \
               --generate-notes
+            echo "created=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Dispatch Open VSX promotion
+        if: ${{ steps.publish_preview.outputs.created == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
