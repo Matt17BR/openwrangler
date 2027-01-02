@@ -539,6 +539,7 @@ def test_pandas_pivot_wider_nullable_allocation_without_identifiers(empty: bool)
             "y_value": pd.Series([] if empty else [None], dtype="UInt64"),
         }
     )
+    expected.columns = pd.Index(expected.columns, dtype="object")
     for actual in (engine.apply_transform(frame, step), execute_generated(engine, frame, step)):
         pd.testing.assert_frame_equal(actual, expected)
         pd.testing.assert_frame_equal(frame, before)

@@ -562,7 +562,7 @@ def test_duckdb_datetime_toolbox_generated_sql_matches_live(
         live, generated, _ = _run_plan(engine, frame, steps, tmp_path)
         _assert_parity("duckdb", engine, live, generated)
         _, live_types, live_rows = _duckdb_snapshot(engine, live)
-        assert live_types[-2] == "TIMESTAMP"
+        assert live_types[-2] in {"TIMESTAMP", "TIMESTAMP_NS"}
         assert live_rows[0][-2] == expected_tokyo
         assert live_rows[0][-5] == expected_hour
         next_month = live_rows[0][-3]

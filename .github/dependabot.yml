@@ -61,3 +61,12 @@ updates:
         update-types:
           - minor
           - patch
+  - package-ecosystem: docker
+    directory: /scripts/remote-jupyter
+    rebase-strategy: disabled
+    schedule:
+      interval: weekly
+      day: thursday
+      time: "03:17"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 2

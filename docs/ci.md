@@ -13,10 +13,11 @@ Branch protection requires CodeQL and five fast PR checks:
 - **Webview browser and accessibility acceptance** runs `npm run test:webview-acceptance` in headless Chromium on Ubuntu
   24.04 when webview source, shared code, dependencies, build inputs, or browser harness files change (axe
   accessibility audits, keyboard/interaction journeys, and layout/icon geometry checks).
-- **Python runtime contracts** runs Ruff, Pyright and Pytest across two Ubuntu 24.04 shards with the declared Python
-  dependencies.
-- **Native R frame, kernel, and transport contracts** installs packages from the dated Posit Package Manager R 4.6
-  snapshot on two Ubuntu 24.04 workers (frame, catalog, transport, native cancellation and kernel-agent phases).
+- **Python runtime contracts** runs Ruff, Pyright and Pytest on modern Python (currently 3.15) across two Ubuntu 24.04
+  shards with the declared Python dependencies.
+- **Native R frame, kernel, and transport contracts** runs floating R `release` with Posit Package Manager `latest`
+  binaries (monthly cached per R minor) on two Ubuntu 24.04 workers (frame, catalog, transport, native cancellation and
+  kernel-agent phases).
 - **Packaged VS Code smoke** builds and verifies one VSIX on Ubuntu 24.04, then opens those exact bytes with the
   `platform-smoke` and `daily-core` selector in current stable VS Code.
 - **Windows filesystem and process contracts** runs fast headless Windows contracts: export paths, DuckDB local-drive
@@ -62,7 +63,8 @@ Heavy multi-OS packaged editor and Jupyter acceptance runs symmetrically across 
 
 - `cross-platform.yml` runs weekly and on manual dispatch across Linux, macOS and Windows: full Python suite, VSIX
   build and packaged VS Code acceptance (`full` mode), `r-macos` and `r-windows` (via `released-jupyter.yml`), Windows
-  dependency guard, Python dependency cohorts and R 4.4 lock qualification.
+  dependency guard, Python dependency cohorts, Python 3.10 compatibility, R 4.4 lock qualification, and an uncached
+  live upstream canary (latest Python + R `release` against live PyPI and P3M).
 - `released-jupyter.yml` runs full Linux VS Code and Cursor acceptance (`linux-all`), or targeted `linux-python`,
   `linux-r`, `macos-r` and `windows-r` lanes on manual dispatch.
 - `performance.yml` runs the weekly Polars CSV and Parquet benchmark.
