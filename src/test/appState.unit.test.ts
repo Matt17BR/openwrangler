@@ -86,6 +86,39 @@ describe("App view-state model", () => {
     expect(decodeAppHostMessage({ ...busy, pendingEngine: "R · dplyr" })).toBeUndefined();
   });
 
+  it("decodes sourceRefreshed and autoRefreshState host messages strictly", () => {
+    const notice = {
+      sessionId: "s1",
+      previousRows: 100,
+      nextRows: 112,
+      previousColumns: 4,
+      nextColumns: 5,
+      automatic: true
+    };
+    expect(decodeAppHostMessage({ kind: "sourceRefreshed", ...notice })).toEqual({
+      kind: "sourceRefreshed",
+      notice
+    });
+    expect(decodeAppHostMessage({ kind: "sourceRefreshed", ...notice, previousRows: null, nextRows: null })).toEqual({
+      kind: "sourceRefreshed",
+      notice: { ...notice, previousRows: null, nextRows: null }
+    });
+    for (const invalid of [
+      { kind: "sourceRefreshed", ...notice, sessionId: 4 },
+      { kind: "sourceRefreshed", ...notice, previousRows: -1 },
+      { kind: "sourceRefreshed", ...notice, nextColumns: -1 },
+      { kind: "sourceRefreshed", ...notice, automatic: "yes" }
+    ]) {
+      expect(decodeAppHostMessage(invalid)).toBeUndefined();
+    }
+
+    expect(decodeAppHostMessage({ kind: "autoRefreshState", paused: true })).toEqual({
+      kind: "autoRefreshState",
+      paused: true
+    });
+    expect(decodeAppHostMessage({ kind: "autoRefreshState", paused: "true" })).toBeUndefined();
+  });
+
   it("requires bound native filter removal fields", () => {
     const action = {
       kind: "editorAction",

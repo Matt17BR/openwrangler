@@ -78,6 +78,15 @@ export interface OperationPreviewContext {
   kind: OperationKind;
 }
 
+export interface SourceRefreshedNotice {
+  readonly sessionId: string;
+  readonly previousRows: number | null;
+  readonly nextRows: number | null;
+  readonly previousColumns: number;
+  readonly nextColumns: number;
+  readonly automatic: boolean;
+}
+
 export interface ForegroundError {
   message: string;
   code?: string;
@@ -247,6 +256,37 @@ export function decodeAppHostMessage(value: unknown) {
     case "notebookVariableStale": {
       return typeof value.sessionId === "string" && typeof value.stale === "boolean"
         ? { kind: value.kind, sessionId: value.sessionId, stale: value.stale }
+        : undefined;
+    }
+    case "sourceRefreshed": {
+      const validRow = (v: unknown): v is number | null =>
+        v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0);
+      return typeof value.sessionId === "string" &&
+        validRow(value.previousRows) &&
+        validRow(value.nextRows) &&
+        typeof value.previousColumns === "number" &&
+        Number.isSafeInteger(value.previousColumns) &&
+        value.previousColumns >= 0 &&
+        typeof value.nextColumns === "number" &&
+        Number.isSafeInteger(value.nextColumns) &&
+        value.nextColumns >= 0 &&
+        typeof value.automatic === "boolean"
+        ? {
+            kind: "sourceRefreshed" as const,
+            notice: {
+              sessionId: value.sessionId,
+              previousRows: value.previousRows,
+              nextRows: value.nextRows,
+              previousColumns: value.previousColumns,
+              nextColumns: value.nextColumns,
+              automatic: value.automatic
+            } satisfies SourceRefreshedNotice
+          }
+        : undefined;
+    }
+    case "autoRefreshState": {
+      return typeof value.paused === "boolean"
+        ? { kind: "autoRefreshState" as const, paused: value.paused }
         : undefined;
     }
     case "savedFilePlanAvailable": {

@@ -319,12 +319,30 @@ describe("analytics webview helpers", () => {
         })
       })
     );
-    const viewingActions = directCellActions(
+    // Editable file sources in Viewing mode keep direct cell actions enabled so the UI can promote to Editing in one click.
+    const switchableViewingActions = directCellActions(
       { ...metadata, mode: "viewing" },
       schema[0],
       cell,
       new Set(["city", "sales"])
     );
-    expect(viewingActions.replace.disabledReason).toMatch(/editing mode/i);
+    expect(switchableViewingActions.replace.disabledReason).toBeUndefined();
+    expect(switchableViewingActions.replace.intent).toEqual(
+      expect.objectContaining({ action: "open", operationKind: "findReplace" })
+    );
+
+    // Permanently read-only sources explain why cleaning steps are unavailable.
+    const readOnlyViewingActions = directCellActions(
+      {
+        ...metadata,
+        mode: "viewing",
+        source: { kind: "notebookOutput", label: "Saved snapshot" },
+        capabilities: { ...metadata.capabilities, notebookInsert: false, supportedOperations: [] }
+      },
+      schema[0],
+      cell,
+      new Set(["city", "sales"])
+    );
+    expect(readOnlyViewingActions.replace.disabledReason).toMatch(/viewing only/i);
   });
 });

@@ -3,7 +3,7 @@ import type { DataDiff, SessionMetadata } from "../shared/protocol";
 import type { SessionOpenProgressStage } from "../shared/sessionOpenProgress";
 import { operationTitle } from "../shared/operations";
 import { byExampleStepSummaryTokens } from "../shared/byExampleSummary";
-import { sessionOpenProgressHeading } from "./appState";
+import { sessionOpenProgressHeading, type SourceRefreshedNotice } from "./appState";
 import { draftDiffLabels, fillMissingResultLabel } from "./draftResultPresentation";
 import { requestProgressDetail, type RequestProgressNotice } from "../shared/requestProgress";
 import type { EngineAdvisorNotice, EngineAdvisorTarget } from "../shared/engineAdvisor";
@@ -490,6 +490,52 @@ export function SavedFilePlanBanner({
       <button type="button" className="secondaryButton" aria-label="Dismiss saved plan notice" onClick={onDismiss}>
         Dismiss
       </button>
+    </section>
+  );
+}
+
+export function formatSourceRefreshDelta(notice: SourceRefreshedNotice): string {
+  const parts: string[] = [];
+  if (notice.previousRows !== null && notice.nextRows !== null) {
+    const rowDelta = notice.nextRows - notice.previousRows;
+    if (rowDelta !== 0) {
+      const sign = rowDelta > 0 ? "+" : "";
+      parts.push(`${sign}${rowDelta.toLocaleString()} ${Math.abs(rowDelta) === 1 ? "row" : "rows"}`);
+    }
+  }
+  const colDelta = notice.nextColumns - notice.previousColumns;
+  if (colDelta !== 0) {
+    const sign = colDelta > 0 ? "+" : "";
+    parts.push(`${sign}${colDelta.toLocaleString()} ${Math.abs(colDelta) === 1 ? "col" : "cols"}`);
+  }
+  return parts.length > 0 ? `Updated · ${parts.join(" · ")}` : "Updated just now";
+}
+
+export function SourceRefreshedPill({
+  notice,
+  autoRefreshPaused,
+  onToggleAutoRefresh,
+  onDismiss
+}: {
+  notice?: SourceRefreshedNotice;
+  autoRefreshPaused: boolean;
+  onToggleAutoRefresh: (paused: boolean) => void;
+  onDismiss: () => void;
+}) {
+  if (!notice && !autoRefreshPaused) return null;
+  const label = notice ? formatSourceRefreshDelta(notice) : "Auto-refresh paused (snapshot pinned)";
+  return (
+    <section className="engineAdvisorBanner" role="status" aria-live="polite" aria-label="Live refresh status">
+      <span className={`codicon ${autoRefreshPaused ? "codicon-pin" : "codicon-refresh"}`} aria-hidden="true" />
+      <span>{label}</span>
+      <button type="button" className="secondaryButton" onClick={() => onToggleAutoRefresh(!autoRefreshPaused)}>
+        {autoRefreshPaused ? "Resume auto-refresh" : "Freeze snapshot"}
+      </button>
+      {notice && (
+        <button type="button" className="secondaryButton" aria-label="Dismiss refresh notice" onClick={onDismiss}>
+          Dismiss
+        </button>
+      )}
     </section>
   );
 }

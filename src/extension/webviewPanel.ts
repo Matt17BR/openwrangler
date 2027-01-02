@@ -169,6 +169,9 @@ export class OpenWranglerPanel {
   private notebookVariableWatcher: NotebookVariableWatcher | undefined;
   private watchedNotebookUri: string | undefined;
   private notebookVariableStaleSessionId: string | undefined;
+  private autoRefreshPaused = false;
+  private pendingRefreshNotice:
+    { readonly previousRows: number | null; readonly previousColumns: number; readonly automatic: boolean } | undefined;
   private cachedReconfigurationHost: WebviewPanelReconfigurationHost | undefined;
   private sourceSchemaForAutoSave: readonly ColumnSchema[] | undefined;
   private pendingSavedFilePlan: { readonly sessionId: string; readonly stepCount: number } | undefined;
@@ -787,6 +790,7 @@ export class OpenWranglerPanel {
       if (this.pendingSavedFilePlan && this.pendingSavedFilePlan.sessionId === this.sessionId) {
         void this.postRendererMessage({ kind: "savedFilePlanAvailable", ...this.pendingSavedFilePlan });
       }
+      void this.postRendererMessage({ kind: "autoRefreshState", paused: this.autoRefreshPaused });
       return;
     }
 
@@ -991,6 +995,12 @@ export class OpenWranglerPanel {
 
     if (decoded.kind === "dismissNotebookVariableStale") {
       this.notebookVariableStaleSessionId = undefined;
+      return;
+    }
+
+    if (decoded.kind === "setAutoRefreshPaused") {
+      this.autoRefreshPaused = decoded.paused;
+      void this.postRendererMessage({ kind: "autoRefreshState", paused: this.autoRefreshPaused });
       return;
     }
 
@@ -1258,8 +1268,32 @@ export class OpenWranglerPanel {
     );
   }
 
-  private enqueueSourceFileReload(): Promise<void> {
-    return this.enqueueFileReconfiguration((generation) => runSourceFileReload(this.reconfigurationHost(), generation));
+  private enqueueSourceFileReload(automatic = false): Promise<void> {
+    const previousShape = this.snapshot?.metadata.shape;
+    this.pendingRefreshNotice = previousShape
+      ? { previousRows: previousShape.rows, previousColumns: previousShape.columns, automatic }
+      : undefined;
+    return this.enqueueFileReconfiguration(async (generation) => {
+      try {
+        await runSourceFileReload(this.reconfigurationHost(), generation);
+      } finally {
+        this.pendingRefreshNotice = undefined;
+      }
+    });
+  }
+
+  private canSilentlyAutoRefresh(): boolean {
+    const metadata = this.snapshot?.metadata;
+    return (
+      !this.disposed &&
+      !this.autoRefreshPaused &&
+      !this.opening &&
+      !this.changingImportOptions &&
+      !this.sessionModeChangeTask &&
+      metadata !== undefined &&
+      metadata.steps.length === 0 &&
+      metadata.draftStep === undefined
+    );
   }
 
   private enqueueBackendChange(retry?: FailedBackendChange, preferredEngine?: FileEngine): Promise<void> {
@@ -1574,6 +1608,19 @@ export class OpenWranglerPanel {
     this.attachNotebookVariableWatcher(response.metadata);
     this.syncAutoSavedFilePlan(response.metadata, false);
     void this.refreshExcelSheets(response.metadata);
+    const refreshNotice = this.pendingRefreshNotice;
+    if (refreshNotice) {
+      this.pendingRefreshNotice = undefined;
+      void this.postRendererMessage({
+        kind: "sourceRefreshed",
+        sessionId: response.metadata.sessionId,
+        previousRows: refreshNotice.previousRows,
+        nextRows: response.metadata.shape.rows,
+        previousColumns: refreshNotice.previousColumns,
+        nextColumns: response.metadata.shape.columns,
+        automatic: refreshNotice.automatic
+      });
+    }
     if (OpenWranglerPanel.activePanel === this) this.bridge.setActiveSession?.(this.sessionId);
     if (blockSizeChanged) this.rendererSync.replaceRenderer();
   }
@@ -1604,6 +1651,10 @@ export class OpenWranglerPanel {
     this.watchedSourceFilePath = filePath;
     this.sourceFileWatcher = new SourceFileWatcher(filePath, () => {
       if (this.disposed || !this.sessionId || this.changingImportOptions) return;
+      if (this.canSilentlyAutoRefresh()) {
+        void this.enqueueSourceFileReload(true);
+        return;
+      }
       this.sourceFileChangedSessionId = this.sessionId;
       void this.postRendererMessage({
         kind: "sourceFileChanged",
@@ -1640,6 +1691,10 @@ export class OpenWranglerPanel {
     this.watchedNotebookUri = notebookUri;
     this.notebookVariableWatcher = new NotebookVariableWatcher(notebookUri, () => {
       if (this.disposed || !this.sessionId || this.opening) return;
+      if (this.canSilentlyAutoRefresh()) {
+        void this.reloadNotebookVariable(true);
+        return;
+      }
       this.notebookVariableStaleSessionId = this.sessionId;
       void this.postRendererMessage({
         kind: "notebookVariableStale",
@@ -1700,30 +1755,74 @@ export class OpenWranglerPanel {
     void this.postRendererMessage({ kind: "savedFilePlanAvailable", sessionId: targetSessionId, stepCount: 0 });
   }
 
-  private async reloadNotebookVariable(): Promise<void> {
-    if (this.disposed || this.opening || this.source.kind !== "notebookVariable") return;
+  private async reloadNotebookVariable(automatic = false): Promise<void> {
+    if (
+      this.disposed ||
+      this.opening ||
+      this.changingImportOptions ||
+      this.sessionModeChangeTask ||
+      this.source.kind !== "notebookVariable"
+    ) {
+      return;
+    }
+    const previousMetadata = this.snapshot?.metadata;
+    if (
+      !automatic &&
+      previousMetadata?.backend === "r" &&
+      (previousMetadata.steps.length > 0 || previousMetadata.draftStep !== undefined)
+    ) {
+      const choice = await vscode.window.showWarningMessage(
+        "Refreshing this R notebook dataframe will reset its current cleaning steps.",
+        { modal: true },
+        "Refresh and Reset"
+      );
+      if (choice !== "Refresh and Reset" || this.disposed) return;
+    }
     const previousSessionId = this.sessionId;
     const previousRevision = this.sessionRevision;
-    const previousMode = this.snapshot?.metadata.mode;
+    const previousMode = previousMetadata?.mode;
+    const previousShape = previousMetadata?.shape;
     this.notebookVariableStaleSessionId = undefined;
-    await this.drainForwardedRequests();
-    if (this.disposed) return;
-    if (previousSessionId) {
-      this.sessionId = undefined;
-      this.snapshot = undefined;
-      this.openResponse = undefined;
-      try {
-        await this.bridge.request(
-          { kind: "closeSession", sessionId: previousSessionId, revision: previousRevision },
-          panelRuntimeCleanupOptions()
-        );
-      } catch {
-        // Best-effort cleanup before reopening the updated notebook variable.
+    await this.postRendererMessage({
+      kind: "importOptionsState",
+      busy: true,
+      activity: "Refreshing notebook variable…"
+    });
+    try {
+      await this.drainForwardedRequests();
+      if (this.disposed) return;
+      if (previousSessionId) {
+        this.sessionId = undefined;
+        this.snapshot = undefined;
+        this.openResponse = undefined;
+        try {
+          await this.bridge.request(
+            { kind: "closeSession", sessionId: previousSessionId, revision: previousRevision },
+            panelRuntimeCleanupOptions()
+          );
+        } catch {
+          // Best-effort cleanup before reopening the updated notebook variable.
+        }
+      }
+      if (this.disposed) return;
+      if (previousMode) this.initialMode = previousMode;
+      await this.open();
+      if (!this.disposed && previousShape && this.snapshot?.metadata) {
+        void this.postRendererMessage({
+          kind: "sourceRefreshed",
+          sessionId: this.snapshot.metadata.sessionId,
+          previousRows: previousShape.rows,
+          nextRows: this.snapshot.metadata.shape.rows,
+          previousColumns: previousShape.columns,
+          nextColumns: this.snapshot.metadata.shape.columns,
+          automatic
+        });
+      }
+    } finally {
+      if (!this.disposed) {
+        await this.postRendererMessage({ kind: "importOptionsState", busy: false });
       }
     }
-    if (this.disposed) return;
-    if (previousMode) this.initialMode = previousMode;
-    await this.open();
   }
 
   private async restoreSavedFilePlan(): Promise<void> {

@@ -55,6 +55,16 @@ describe("notebook variable watcher and saved file plan store", () => {
     expect(decodeWebviewMessage({ kind: "dismissSavedFilePlan" }, context)).toEqual({
       kind: "dismissSavedFilePlan"
     });
+    expect(decodeWebviewMessage({ kind: "setAutoRefreshPaused", paused: true }, context)).toEqual({
+      kind: "setAutoRefreshPaused",
+      paused: true
+    });
+    expect(decodeWebviewMessage({ kind: "setAutoRefreshPaused", paused: false }, context)).toEqual({
+      kind: "setAutoRefreshPaused",
+      paused: false
+    });
+    expect(decodeWebviewMessage({ kind: "setAutoRefreshPaused", paused: "yes" }, context)).toBeUndefined();
+    expect(decodeWebviewMessage({ kind: "setAutoRefreshPaused", paused: true, extra: 1 }, context)).toBeUndefined();
     expect(decodeWebviewMessage({ kind: "reloadNotebookVariable", extra: 1 }, context)).toBeUndefined();
   });
 
@@ -76,6 +86,11 @@ describe("notebook variable watcher and saved file plan store", () => {
         listener({
           notebook: { uri: targetUri },
           cellChanges: [{ cell: {}, metadata: { collapsed: true } }]
+        });
+        // Mid-stream output updates without a completed executionSummary are ignored.
+        listener({
+          notebook: { uri: targetUri },
+          cellChanges: [{ cell: {}, outputs: [{ items: [] }], executionSummary: {} }]
         });
       }
       vi.advanceTimersByTime(100);

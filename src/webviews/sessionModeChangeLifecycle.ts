@@ -20,13 +20,13 @@ export function useSessionModeChangeLifecycle({
   const [target, setTarget] = useState<SessionMode | undefined>();
   const targetRef = useRef<SessionMode | undefined>(undefined);
   const isModeChangePending = useCallback(() => targetRef.current !== undefined, []);
-  const focus = useFocusRestoration<HTMLButtonElement>(scheduleFocusRestoration);
+  const focus = useFocusRestoration<HTMLElement>(scheduleFocusRestoration);
 
   const requestModeChange = useCallback(
-    (targetMode: SessionMode, trigger: HTMLButtonElement) => {
+    (targetMode: SessionMode, trigger?: HTMLElement | null) => {
       const state = takeGridViewState();
       if (!state) return;
-      focus.capture(document.hasFocus() && document.activeElement === trigger ? trigger : null);
+      focus.capture(trigger && document.hasFocus() && document.activeElement === trigger ? trigger : null);
       targetRef.current = targetMode;
       setTarget(targetMode);
       vscode.postMessage({ kind: "switchSessionMode", mode: targetMode, state });
