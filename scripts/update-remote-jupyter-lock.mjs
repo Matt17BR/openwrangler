@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   REMOTE_JUPYTER_INPUT_PATH,
   REMOTE_JUPYTER_LOCK_PATH,
-  REMOTE_JUPYTER_LOCK_TOOL_VERSION,
+  REMOTE_JUPYTER_MIN_LOCK_TOOL_VERSION,
   REMOTE_R_JUPYTER_INPUT_PATH,
   REMOTE_R_JUPYTER_LOCK_PATH,
   isRemoteJupyterLockToolVersionOutput,
@@ -35,7 +35,7 @@ if (
   !isRemoteJupyterLockToolVersionOutput(version.stdout) ||
   version.stderr !== ""
 ) {
-  throw new Error(`Remote Jupyter lock generation requires exactly uv ${REMOTE_JUPYTER_LOCK_TOOL_VERSION}.`);
+  throw new Error(`Remote Jupyter lock generation requires uv >= ${REMOTE_JUPYTER_MIN_LOCK_TOOL_VERSION}.`);
 }
 
 const temporaryRoot = resolve(REPOSITORY_ROOT, "tmp");

@@ -30,6 +30,8 @@ const R_SCRIPT_PATH =
 const WINDOWS_SCRIPT_PATH = /^scripts\/(?:editor-acceptance|python|run-python|run-pyright|packaged-python-)/u;
 const WEBVIEW_SCRIPT_PATH =
   /^scripts\/(?:build-webviews\.mjs|test-webview-browser\.mjs|webview-browser\.mjs|webview-browser\/)/u;
+const REMOTE_JUPYTER_PATH =
+  /^scripts\/(?:remote-jupyter\/|remote-jupyter-lock\.mjs$|update-remote-jupyter-lock\.mjs$)/u;
 
 function isRegularFileRecord(header) {
   return (
@@ -45,7 +47,8 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     webviewOmittable: false,
     rOmittable: false,
     pythonOmittable: false,
-    windowsOmittable: false
+    windowsOmittable: false,
+    remoteJupyterOmittable: false
   };
   const { CI_EVENT, CI_BASE_REF, CI_BASE_SHA, CI_HEAD_SHA, CI_MERGE_SHA } = env;
   if (
@@ -94,6 +97,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
   let rOmittable = true;
   let pythonOmittable = true;
   let windowsOmittable = true;
+  let remoteJupyterOmittable = true;
 
   for (let index = 0; index < records.length; index += 2) {
     const header = records[index];
@@ -181,6 +185,7 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
       if (PYTHON_SCRIPT_PATH.test(path)) pythonOmittable = false;
       if (R_SCRIPT_PATH.test(path)) rOmittable = false;
       if (WINDOWS_SCRIPT_PATH.test(path)) windowsOmittable = false;
+      if (REMOTE_JUPYTER_PATH.test(path)) remoteJupyterOmittable = false;
       continue;
     }
 
@@ -198,7 +203,8 @@ export function proveRuntimeOmissions({ cwd = process.cwd(), env = process.env }
     webviewOmittable,
     rOmittable,
     pythonOmittable,
-    windowsOmittable
+    windowsOmittable,
+    remoteJupyterOmittable
   };
 }
 
@@ -212,7 +218,8 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
       `webview_omittable=${scope.webviewOmittable}`,
       `r_omittable=${scope.rOmittable}`,
       `python_omittable=${scope.pythonOmittable}`,
-      `windows_omittable=${scope.windowsOmittable}`
+      `windows_omittable=${scope.windowsOmittable}`,
+      `remote_jupyter_omittable=${scope.remoteJupyterOmittable}`
     ].join("\n") + "\n"
   );
   const skipped = [
@@ -220,7 +227,8 @@ if (process.argv[1] !== undefined && pathToFileURL(resolve(process.argv[1])).hre
     scope.webviewOmittable && "webview",
     scope.pythonOmittable && "Python",
     scope.rOmittable && "R",
-    scope.windowsOmittable && "Windows runtime"
+    scope.windowsOmittable && "Windows runtime",
+    scope.remoteJupyterOmittable && "remote Jupyter containers"
   ].filter(Boolean);
   console.log(skipped.length > 0 ? `CI scope skips: ${skipped.join(", ")}.` : "Full CI runtime checks required.");
 }

@@ -18,7 +18,8 @@ const ALL_REQUIRED = {
   webviewOmittable: false,
   rOmittable: false,
   pythonOmittable: false,
-  windowsOmittable: false
+  windowsOmittable: false,
+  remoteJupyterOmittable: false
 };
 
 function runGit(cwd, args) {
@@ -91,7 +92,8 @@ test("documentation edits (add, modify, delete) are docsOnly and skip all runtim
         webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -113,7 +115,8 @@ test("ordinary Python edits (including deletions) skip R and unrelated Windows c
         webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: false,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -135,7 +138,8 @@ test("Windows-sensitive Python edits enable Windows contracts while skipping R",
         webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: false,
-        windowsOmittable: false
+        windowsOmittable: false,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -145,7 +149,9 @@ test("Windows-sensitive Python edits enable Windows contracts while skipping R",
       writeRepoFile(cwd, "scripts/remote-jupyter/Dockerfile.r", "FROM rocker/r-ver:4.6.2\nRUN true\n");
     },
     (cwd, env) => {
-      assert.equal(proveRuntimeOmissions({ cwd, env }).rOmittable, false);
+      const scope = proveRuntimeOmissions({ cwd, env });
+      assert.equal(scope.rOmittable, false);
+      assert.equal(scope.remoteJupyterOmittable, false);
     }
   );
   withMergeRepo(
@@ -163,7 +169,8 @@ test("Windows-sensitive Python edits enable Windows contracts while skipping R",
         webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: false,
-        windowsOmittable: false
+        windowsOmittable: false,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -181,7 +188,8 @@ test("R edits run native R and skip Python; R process transport edits also enabl
         webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -197,7 +205,8 @@ test("R edits run native R and skip Python; R process transport edits also enabl
         webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
-        windowsOmittable: false
+        windowsOmittable: false,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -217,7 +226,8 @@ test("R edits run native R and skip Python; R process transport edits also enabl
         webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -245,7 +255,8 @@ test("webview source and browser harness edits skip Python, R, and Windows", () 
         webviewOmittable: false,
         rOmittable: true,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -261,7 +272,8 @@ test("webview source and browser harness edits skip Python, R, and Windows", () 
         webviewOmittable: true,
         rOmittable: false,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -287,7 +299,8 @@ test("release metadata edits run JS, package, fast Python, webview, and Windows 
         webviewOmittable: false,
         rOmittable: true,
         pythonOmittable: false,
-        windowsOmittable: false
+        windowsOmittable: false,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -305,7 +318,8 @@ test("Azure Marketplace pipeline edits skip browser and runtime jobs", () => {
         webviewOmittable: true,
         rOmittable: true,
         pythonOmittable: true,
-        windowsOmittable: true
+        windowsOmittable: true,
+        remoteJupyterOmittable: true
       });
     }
   );
@@ -359,7 +373,7 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
       });
       assert.equal(
         readFileSync(output, "utf8"),
-        "docs_only=true\nwebview_omittable=true\nr_omittable=true\npython_omittable=true\nwindows_omittable=true\n"
+        "docs_only=true\nwebview_omittable=true\nr_omittable=true\npython_omittable=true\nwindows_omittable=true\nremote_jupyter_omittable=true\n"
       );
     }
   );
@@ -373,6 +387,8 @@ test("CLI writes GITHUB_OUTPUT keys and workflows separate PR checks from cross-
   assert.equal(ciWorkflow.jobs["package-editor"].needs, "docs-proof");
   assert.equal(ciWorkflow.jobs["webview-acceptance"].needs, "docs-proof");
   assert.match(ciWorkflow.jobs["webview-acceptance"].if, /outputs\.webview_omittable == 'false'/u);
+  assert.equal(ciWorkflow.jobs["remote-jupyter-containers"].needs, "docs-proof");
+  assert.match(ciWorkflow.jobs["remote-jupyter-containers"].if, /outputs\.remote_jupyter_omittable == 'false'/u);
   assert.equal(crossPlatformWorkflow.jobs["r-macos"].with.target, "macos-r");
   assert.equal(crossPlatformWorkflow.jobs["r-windows"].with.target, "windows-r");
 });

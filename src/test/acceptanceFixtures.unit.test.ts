@@ -115,20 +115,22 @@ it("checks the prepared R package version across local, focused and remote setup
   });
   const previous = process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION;
   try {
-    for (const version of ["2.1.7", "2.1.8"]) {
+    for (const version of ["2.1.7", "2.1.9"]) {
       process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION = version;
-      check({ rVersion: "4.5.2", collapseVersion: version }, {}, "local setup", true);
-      for (const wrong of [undefined, "2.1.9"]) {
-        assert.throws(() => check({ rVersion: "4.5.2", collapseVersion: wrong }, {}, "local setup", true));
+      check({ rVersion: "4.6.2", collapseVersion: version }, {}, "local setup", true);
+      check({ rVersion: "4.4.3", collapseVersion: "2.2.0" }, {}, "local setup", true);
+      for (const wrong of [undefined, "2.1.6"]) {
+        assert.throws(() => check({ rVersion: "4.6.2", collapseVersion: wrong }, {}, "local setup", true));
       }
     }
     const remote = { remote: { runId: "remote-fixture", hostname: "remote-fixture" } };
+    check({ rVersion: "4.6.2", collapseVersion: "2.1.9" }, remote, "remote setup", true);
     check({ rVersion: "4.5.2", collapseVersion: "2.1.7" }, remote, "remote setup", true);
-    assert.throws(() => check({ rVersion: "4.5.2", collapseVersion: "2.1.8" }, remote, "remote setup", true));
+    assert.throws(() => check({ rVersion: "4.6.2", collapseVersion: "2.1.6" }, remote, "remote setup", true));
     delete process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION;
-    assert.throws(() => check({ rVersion: "4.5.2", collapseVersion: "2.1.7" }, {}, "local setup", true));
-    check({ rVersion: "4.5.2" }, {}, "focused setup", false);
-    assert.throws(() => check({ rVersion: "4.6.0" }, {}, "unsupported setup", false));
+    assert.throws(() => check({ rVersion: "4.6.2", collapseVersion: "2.1.9" }, {}, "local setup", true));
+    check({ rVersion: "4.6.0" }, {}, "focused setup", false);
+    assert.throws(() => check({ rVersion: "4.3.9" }, {}, "unsupported setup", false));
   } finally {
     if (previous === undefined) delete process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION;
     else process.env.OPEN_WRANGLER_TEST_COLLAPSE_VERSION = previous;

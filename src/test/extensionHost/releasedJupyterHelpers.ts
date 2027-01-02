@@ -102,7 +102,7 @@ export const RELEASED_JUPYTER_INTERACTIVE_EXPORT_COMMAND = "jupyter.interactive.
 export const NOTEBOOK_TOOLBAR_MORE_COMMAND = "toolbar.toggle.more";
 export const RELEASED_JUPYTER_NOTEBOOK_VARIABLE_PICKER_TITLE = "Open Wrangler: Open Notebook Variable";
 export const RELEASED_JUPYTER_FIRST_RESULT_CELL = 8;
-export const RELEASED_JUPYTER_LOCAL_KERNEL_LABEL = "Python 3.12 (Open Wrangler)";
+export const RELEASED_JUPYTER_LOCAL_KERNEL_LABEL = "Python (Open Wrangler)";
 export const RELEASED_JUPYTER_R_KERNEL_LABEL = "R (Open Wrangler)";
 export const RELEASED_JUPYTER_R_KERNEL_NAME = "openwrangler-r-acceptance";
 export const RELEASED_JUPYTER_REMOTE_COLLECTION_LABEL = "Open Wrangler Remote Servers";
@@ -1714,7 +1714,7 @@ export function createReleasedJupyterHelpers(deps: ReleasedJupyterHelpersDepende
         ],
         metadata: {
           kernelspec: {
-            display_name: "Python 3.12 (Open Wrangler)",
+            display_name: "Python (Open Wrangler)",
             language: "python",
             name: "openwrangler-acceptance"
           }

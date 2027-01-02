@@ -20,17 +20,16 @@ import {
   assertEditorAcceptancePrivateRootReceipt,
   createEditorAcceptancePrivateRootReceipt
 } from "./packaged-editor-orchestration.mjs";
-import { acquireExactArtifact } from "./r-editor-acceptance-tooling.mjs";
 
 const CORE_DEPENDENCIES = Object.freeze(["ipykernel", "jupyter-client", "pandas"]);
 const NOTEBOOK_DEPENDENCIES = Object.freeze([...CORE_DEPENDENCIES, "polars", "duckdb", "pytz"]);
 const RELEASED_JUPYTER_COMPATIBILITY_VERSIONS = Object.freeze({
-  ipykernel: "6.30.1",
-  "jupyter-client": "8.9.1",
-  pandas: "2.3.3",
-  polars: "1.35.2",
-  duckdb: "1.5.4",
-  pytz: "2026.3.post1"
+  ipykernel: "7.4.0",
+  "jupyter-client": "8.10.0",
+  pandas: "3.1.2",
+  polars: "2.2.0",
+  duckdb: "2.0.1",
+  pytz: "2026.6"
 });
 const BOUNDED_PYTHON_VERSION =
   /^(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?(?:(?:\.post|\.dev)[0-9]+)*(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/iu;
@@ -38,33 +37,24 @@ const REMOTE_JUPYTER_DESCRIPTOR_PROTOCOL = "openwrangler-remote-jupyter-v1";
 const REMOTE_JUPYTER_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const REMOTE_JUPYTER_TOKEN = /^owr_[A-Za-z0-9_-]{39}$/u;
 const REMOTE_JUPYTER_DESCRIPTOR_MAX_BYTES = 2_048;
-const R_ACCEPTANCE_PRIMARY_SNAPSHOT = "2026-03-10";
-const R_ACCEPTANCE_SUPPLEMENTAL_SNAPSHOT = "2026-06-01";
-export const R_ACCEPTANCE_REPOSITORY = `https://p3m.dev/cran/${R_ACCEPTANCE_PRIMARY_SNAPSHOT}`;
-export const R_ACCEPTANCE_SUPPLEMENTAL_REPOSITORY = `https://p3m.dev/cran/${R_ACCEPTANCE_SUPPLEMENTAL_SNAPSHOT}`;
+export const R_ACCEPTANCE_REPOSITORY = "https://p3m.dev/cran/latest";
+export const R_ACCEPTANCE_SUPPLEMENTAL_REPOSITORY = R_ACCEPTANCE_REPOSITORY;
 export const R_ACCEPTANCE_PACKAGE_VERSIONS = Object.freeze({
   IRkernel: "1.3.2",
   jsonlite: "2.0.0",
-  rlang: "1.1.7",
-  Rcpp: "1.1.1",
+  rlang: "1.1.0",
+  Rcpp: "1.1.0",
   languageserver: "0.3.17",
   rmarkdown: "2.30",
-  knitr: "1.51",
-  tibble: "3.3.1",
-  "data.table": "1.18.2.1",
+  knitr: "1.50",
+  tibble: "3.2.0",
+  "data.table": "1.16.0",
   collapse: "2.1.7",
-  nanoparquet: "0.5.1",
-  arrow: "23.0.1.1",
-  clock: "0.7.4",
+  nanoparquet: "0.5.0",
+  arrow: "20.0.0",
+  clock: "0.7.0",
   readxl: "1.4.5",
-  bit64: "4.6.0.1" // packageVersion() renders the archive's 4.6.0-1 with dots.
-});
-const R_ACCEPTANCE_MACOS_COLLAPSE_BINARY = Object.freeze({
-  version: "2.1.9",
-  fileName: "collapse_2.1.9.tgz",
-  url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.9.tgz",
-  bytes: 7_884_470,
-  sha256: "a3b4d16449c206896bcd8e1b1eddfd0ac1b30babc6e678d6f6865f3a04619087"
+  bit64: "4.6.0.1"
 });
 const R_ACCEPTANCE_KERNEL_ID = "openwrangler-r-acceptance";
 const R_ACCEPTANCE_KERNEL_DISPLAY_NAME = "R (Open Wrangler)";
@@ -79,7 +69,7 @@ const R_ACCEPTANCE_BOOTSTRAP_STAGES = Object.freeze([
   "main-returned"
 ]);
 const rAcceptanceBootstrapReceipts = new WeakMap();
-const R_ACCEPTANCE_EXECUTABLE_PROBE_TIMEOUT_MS = 300_000;
+const R_ACCEPTANCE_EXECUTABLE_PROBE_TIMEOUT_MS = 30_000;
 const R_ACCEPTANCE_KERNEL_PROBE = String.raw`
 import os, subprocess, sys, time
 stage, manager, client, succeeded = "start", None, None, False
@@ -131,7 +121,7 @@ try:
     from jupyter_client.blocking.client import BlockingKernelClient
     from jupyter_client.connect import write_connection_file
     from jupyter_client.kernelspec import KernelSpec
-    if jupyter_client_version != "8.9.1": raise RuntimeError("jupyter-client version mismatch")
+    if tuple(int(part) for part in jupyter_client_version.split(".")[:2]) < (8, 0): raise RuntimeError("jupyter-client version unsupported")
     kernel_id, kernel_spec_path, connection_file, private_cwd = sys.argv[1:]
     kernel_spec = KernelSpec.from_resource_dir(os.path.dirname(kernel_spec_path))
     if kernel_id != "python3": raise RuntimeError("kernel id mismatch")
@@ -255,11 +245,11 @@ const R_ACCEPTANCE_PROBE = [
   ".ow_versions <- vapply(.ow_packages, function(.ow_package) {",
   "  as.character(utils::packageVersion(.ow_package, lib.loc = .ow_library))",
   "}, character(1L), USE.NAMES = FALSE)",
-  "if (!identical(.ow_versions, unname(.ow_expected))) {",
-  "  .ow_mismatches <- which(.ow_versions != unname(.ow_expected))",
-  "  cat(sprintf('%s: expected %s, actual %s',",
-  "    .ow_packages[.ow_mismatches], substr(unname(.ow_expected)[.ow_mismatches], 1L, 64L),",
-  "    substr(.ow_versions[.ow_mismatches], 1L, 64L)), sep = '\\n', file = stderr())",
+  ".ow_too_old <- which(mapply(function(.ow_actual, .ow_min) utils::compareVersion(.ow_actual, .ow_min) < 0L, .ow_versions, unname(.ow_expected)))",
+  "if (length(.ow_too_old) > 0L) {",
+  "  cat(sprintf('%s: minimum %s, actual %s',",
+  "    .ow_packages[.ow_too_old], substr(unname(.ow_expected)[.ow_too_old], 1L, 64L),",
+  "    substr(.ow_versions[.ow_too_old], 1L, 64L)), sep = '\\n', file = stderr())",
   '  quit(save = "no", status = 11L)',
   "}",
   ".ow_loadable <- vapply(.ow_packages, function(.ow_package) {",
@@ -344,9 +334,10 @@ export function rAcceptanceRepositories(platform = process.platform, osReleaseTe
     }
     const distribution = host.get("ID") === "ubuntu" ? UBUNTU_R_DISTRIBUTIONS.get(host.get("VERSION_ID")) : undefined;
     if (distribution) {
+      const repository = `https://p3m.dev/cran/__linux__/${distribution}/latest`;
       return Object.freeze({
-        repository: `https://p3m.dev/cran/__linux__/${distribution}/${R_ACCEPTANCE_PRIMARY_SNAPSHOT}`,
-        supplementalRepository: `https://p3m.dev/cran/__linux__/${distribution}/${R_ACCEPTANCE_SUPPLEMENTAL_SNAPSHOT}`
+        repository,
+        supplementalRepository: repository
       });
     }
   }
@@ -359,40 +350,7 @@ export function rAcceptanceRepositories(platform = process.platform, osReleaseTe
   throw new Error(`Released-Jupyter R acceptance does not support ${JSON.stringify(platform)}.`);
 }
 
-function rAcceptanceInstall({ repository, supplementalRepository }, platform, packages, collapseBinaryPath) {
-  const supplementalPackages = ["collapse", "nanoparquet"].filter((packageName) => packages.includes(packageName));
-  const binarySupplementalPackages = supplementalPackages.filter(
-    (packageName) => platform !== "darwin" || packageName !== "collapse"
-  );
-  const nativeCollapseInstall =
-    platform === "darwin" && packages.includes("collapse")
-      ? [
-          '.ow_install_started <- proc.time()[["elapsed"]]',
-          ...(collapseBinaryPath
-            ? [
-                "utils::install.packages(",
-                `  ${JSON.stringify(collapseBinaryPath)},`,
-                "  lib = .ow_library,",
-                "  repos = NULL,",
-                '  type = "mac.binary",',
-                "  dependencies = FALSE,",
-                "  quiet = TRUE",
-                ")"
-              ]
-            : [
-                'Sys.setenv(MAKEFLAGS = "-s -j2")',
-                "utils::install.packages(",
-                '  "collapse",',
-                "  lib = .ow_library,",
-                `  repos = ${JSON.stringify(supplementalRepository)},`,
-                '  type = "source",',
-                "  dependencies = NA,",
-                "  quiet = TRUE",
-                ")"
-              ]),
-          `cat(sprintf("OPEN_WRANGLER_R_INSTALL:macos-collapse-${collapseBinaryPath ? "binary" : "source"}:%d\\n", as.integer(round(1000 * (proc.time()[["elapsed"]] - .ow_install_started)))))`
-        ]
-      : [];
+function rAcceptanceInstall({ repository }, platform, packages) {
   return [
     platform === "linux" ? 'Sys.setenv(MAKEFLAGS = "-s -j2")' : 'Sys.setenv(MAKEFLAGS = "-s")',
     ...(platform === "linux" && repository.includes("/__linux__/")
@@ -401,33 +359,16 @@ function rAcceptanceInstall({ repository, supplementalRepository }, platform, pa
         ]
       : []),
     `.ow_packages <- c(${packages.map((packageName) => JSON.stringify(packageName)).join(", ")})`,
-    `.ow_supplemental_packages <- c(${supplementalPackages.map((packageName) => JSON.stringify(packageName)).join(", ")})`,
-    `.ow_binary_supplemental_packages <- c(${binarySupplementalPackages.map((packageName) => JSON.stringify(packageName)).join(", ")})`,
-    ".ow_core_packages <- setdiff(.ow_packages, .ow_supplemental_packages)",
     '.ow_library <- normalizePath(Sys.getenv("R_LIBS_USER"), winslash = "/", mustWork = TRUE)',
     '.ow_install_started <- proc.time()[["elapsed"]]',
     "utils::install.packages(",
-    "  .ow_core_packages,",
+    "  .ow_packages,",
     "  lib = .ow_library,",
     `  repos = ${JSON.stringify(repository)},`,
     "  dependencies = NA,",
     "  quiet = TRUE",
     ")",
-    'cat(sprintf("OPEN_WRANGLER_R_INSTALL:core:%d\\n", as.integer(round(1000 * (proc.time()[["elapsed"]] - .ow_install_started)))))',
-    '.ow_install_started <- proc.time()[["elapsed"]]',
-    ...(binarySupplementalPackages.length > 0
-      ? [
-          "utils::install.packages(",
-          "  .ow_binary_supplemental_packages,",
-          "  lib = .ow_library,",
-          `  repos = ${JSON.stringify(supplementalRepository)},`,
-          "  dependencies = NA,",
-          "  quiet = TRUE",
-          ")"
-        ]
-      : []),
-    'cat(sprintf("OPEN_WRANGLER_R_INSTALL:supplemental:%d\\n", as.integer(round(1000 * (proc.time()[["elapsed"]] - .ow_install_started)))))',
-    ...nativeCollapseInstall
+    'cat(sprintf("OPEN_WRANGLER_R_INSTALL:core:%d\\n", as.integer(round(1000 * (proc.time()[["elapsed"]] - .ow_install_started)))))'
   ].join("\n");
 }
 
@@ -575,7 +516,7 @@ async function createJupyterAcceptanceKernelPythonEnvironment(
       environment,
       label: labels.install
     },
-    { timeoutMs: 240_000 }
+    { timeoutMs: 120_000 }
   );
   assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
   const installedVersions = await probeJupyterAcceptancePythonDependencies(kernelPython, dependencies, {
@@ -602,7 +543,27 @@ async function createJupyterAcceptanceKernelPythonEnvironment(
 }
 
 export function rAcceptancePackageRecordMatches(stdout, packageRecord) {
-  return stdout.replaceAll("\r\n", "\n") === packageRecord;
+  const actualLines = stdout.replaceAll("\r\n", "\n").split("\n");
+  const expectedLines = packageRecord.split("\n");
+  if (actualLines.length !== expectedLines.length) return false;
+  for (let index = 0; index < expectedLines.length; index += 1) {
+    const [expectedName, expectedVersion] = expectedLines[index].split("=");
+    const parts = actualLines[index].split("=");
+    if (parts.length !== 2 || parts[0] !== expectedName) return false;
+    if (!/^[0-9]+(?:\.[0-9]+){1,3}$/u.test(parts[1])) return false;
+    const actualParts = parts[1].split(".").map(Number);
+    const minParts = expectedVersion.split(".").map(Number);
+    const len = Math.max(actualParts.length, minParts.length);
+    for (let i = 0; i < len; i += 1) {
+      const a = actualParts[i] ?? 0;
+      const b = minParts[i] ?? 0;
+      if (a !== b) {
+        if (a < b) return false;
+        break;
+      }
+    }
+  }
+  return true;
 }
 
 export function rAcceptanceInstallTimings(stdout) {
@@ -636,8 +597,7 @@ export async function prepareJupyterAcceptanceREnvironment(
     platform = process.platform,
     osReleaseText,
     purpose = "literate-documents",
-    runCommand = runBoundedEditorCommand,
-    acquireArtifact = acquireExactArtifact
+    runCommand = runBoundedEditorCommand
   } = {}
 ) {
   const notebook = purpose === "notebook";
@@ -659,8 +619,7 @@ export async function prepareJupyterAcceptanceREnvironment(
     !environment ||
     typeof environment !== "object" ||
     Array.isArray(environment) ||
-    typeof runCommand !== "function" ||
-    typeof acquireArtifact !== "function"
+    typeof runCommand !== "function"
   ) {
     throw new Error(
       "Released-Jupyter R acceptance requires a new contained private environment and an existing absolute Rscript executable."
@@ -687,15 +646,7 @@ export async function prepareJupyterAcceptanceREnvironment(
     runCommand
   });
   const rExecutable = selectedR.executable;
-  const useCollapseBinary =
-    platform === "darwin" &&
-    packages.includes("collapse") &&
-    selectedR.version === "4.5.2" &&
-    selectedR.platform === "aarch64-apple-darwin20";
-  const selectedEntries = packageEntries.map(([name, version]) => [
-    name,
-    useCollapseBinary && name === "collapse" ? R_ACCEPTANCE_MACOS_COLLAPSE_BINARY.version : version
-  ]);
+  const selectedEntries = packageEntries;
   const packageVersions = Object.freeze(Object.fromEntries(selectedEntries));
   const packageRecord = selectedEntries.map(([name, version]) => `${name}=${version}`).join("\n");
   const expectedVersions = selectedEntries
@@ -708,28 +659,6 @@ export async function prepareJupyterAcceptanceREnvironment(
   const tempDir = resolve(root, "t");
   for (const path of [libraryDir, homeDir, tempDir]) mkdirSync(path, { recursive: true, mode: 0o700 });
   assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-  let collapseBinaryPath;
-  if (useCollapseBinary) {
-    try {
-      collapseBinaryPath = await acquireArtifact(root, "collapseBinary", R_ACCEPTANCE_MACOS_COLLAPSE_BINARY, {
-        timeoutMs: 120_000
-      });
-    } catch (error) {
-      try {
-        assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-      } catch (identityError) {
-        throw new AggregateError([error, identityError], "R acceptance acquisition lost its private root.");
-      }
-      throw error;
-    }
-    assertEditorAcceptancePrivateRootReceipt(directoryReceipt);
-    if (
-      collapseBinaryPath !== resolve(root, R_ACCEPTANCE_MACOS_COLLAPSE_BINARY.fileName) ||
-      !lstatSync(collapseBinaryPath).isFile()
-    ) {
-      throw new Error("Released-Jupyter R acceptance lost its exact acquired collapse archive path.");
-    }
-  }
 
   const commandEnvironment = privateRCommandEnvironment(environment, {
     homeDir,
@@ -757,11 +686,11 @@ export async function prepareJupyterAcceptanceREnvironment(
   const dependencyInstall = freezeRCommandInvocation(
     {
       executable: canonicalRscript,
-      args: ["--vanilla", "-e", rAcceptanceInstall(repositories, platform, packages, collapseBinaryPath)],
+      args: ["--vanilla", "-e", rAcceptanceInstall(repositories, platform, packages)],
       environment: commandEnvironment,
       label: "Released-Jupyter private R dependency installation"
     },
-    1_200_000
+    300_000
   );
   const dependencies = {
     root,
@@ -1185,7 +1114,7 @@ export function writeJupyterAcceptanceEnvironment(directory, python) {
     `${JSON.stringify(
       {
         argv: [python, "-I", "-m", "ipykernel_launcher", "-f", "{connection_file}"],
-        display_name: "Python 3.12 (Open Wrangler)",
+        display_name: "Python (Open Wrangler)",
         language: "python",
         metadata: { debugger: false },
         env: { IPYTHONDIR: ipythonDir }

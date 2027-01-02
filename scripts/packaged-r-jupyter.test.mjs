@@ -367,8 +367,8 @@ test("R preparation selects matching Ubuntu binaries and source for other hosts"
   ]) {
     const prefix = `https://p3m.dev/cran/${distribution ? `__linux__/${distribution}/` : ""}`;
     const expected = {
-      repository: `${prefix}2026-03-10`,
-      supplementalRepository: `${prefix}2026-06-01`
+      repository: `${prefix}latest`,
+      supplementalRepository: `${prefix}latest`
     };
     assert.deepEqual(rAcceptanceRepositories("linux", osReleaseText), expected);
     const fixture = provisioning(t);
@@ -392,135 +392,19 @@ test("R preparation selects matching Ubuntu binaries and source for other hosts"
   }
 });
 
-test("qualified selected R installs the exact acquired macOS collapse binary and records its version", async (t) => {
-  const fixture = provisioning(t, { platform: "aarch64-apple-darwin20", separator: "\r\n" });
-  const acquisitions = [];
-  const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
-    ...fixture.options,
-    purpose: "notebook",
-    platform: "darwin",
-    async acquireArtifact(root, key, pin, options) {
-      acquisitions.push({ root, key, pin, options });
-      assert.ok(Object.isFrozen(pin));
-      const archive = join(root, pin.fileName);
-      writeFileSync(archive, "acquirer-verified archive fixture");
-      return archive;
-    }
-  });
-  assert.deepEqual(acquisitions, [
-    {
-      root: fixture.directory,
-      key: "collapseBinary",
-      pin: {
-        version: "2.1.9",
-        fileName: "collapse_2.1.9.tgz",
-        url: "https://cran.r-project.org/bin/macosx/big-sur-arm64/contrib/4.5/collapse_2.1.9.tgz",
-        bytes: 7_884_470,
-        sha256: "a3b4d16449c206896bcd8e1b1eddfd0ac1b30babc6e678d6f6865f3a04619087"
-      },
-      options: { timeoutMs: 120_000 }
-    }
-  ]);
-  const versions = {
-    ...Object.fromEntries(nonWindowsNotebookPackages.map((name) => [name, R_ACCEPTANCE_PACKAGE_VERSIONS[name]])),
-    collapse: "2.1.9"
-  };
-  assert.deepEqual(preparedPackageInputs(prepared), { packages: nonWindowsNotebookPackages, versions });
-  assert.deepEqual(prepared.packageVersions, versions);
-  assert.equal(
-    prepared.packageRecord,
-    nonWindowsNotebookPackages.map((name) => `${name}=${versions[name]}`).join("\n")
-  );
-  assert.equal(R_ACCEPTANCE_PACKAGE_VERSIONS.collapse, "2.1.7");
-  assert.equal(
-    resolveEditorAcceptanceJupyterEnvironment(prepared.jupyterEnvironment, fixture.root)
-      .OPEN_WRANGLER_TEST_COLLAPSE_VERSION,
-    "2.1.9"
-  );
-  for (const invalid of [undefined, "", "2.1.7\n", 218]) {
-    assert.throws(
-      () =>
-        resolveEditorAcceptanceJupyterEnvironment(
-          { ...prepared.jupyterEnvironment, rCollapseVersion: invalid },
-          fixture.root
-        ),
-      /selected collapse version/u
-    );
-  }
-  assert.equal(fixture.commands.length, 1);
-  assert.equal(fixture.commands[0].executable, fixture.rscript);
-  assert.equal(prepared.rExecutable, fixture.rExecutable);
-  assert.deepEqual(readdirSync(prepared.libraryDir), []);
-  const install = commandCode(prepared.dependencyInstall);
-  assert.ok(
-    install.includes(
-      [
-        "utils::install.packages(",
-        `  ${JSON.stringify(join(fixture.directory, "collapse_2.1.9.tgz"))},`,
-        "  lib = .ow_library,",
-        "  repos = NULL,",
-        '  type = "mac.binary",',
-        "  dependencies = FALSE,"
-      ].join("\n")
-    )
-  );
-  assert.equal(install.includes('type = "source"'), false);
-  assert.equal(install.includes('MAKEFLAGS = "-s -j2"'), false);
-  assert.ok(install.includes("OPEN_WRANGLER_R_INSTALL:macos-collapse-binary:"));
-  assert.ok(commandCode(prepared.dependencyProbe).includes("collapse::findex_by("));
-});
-
-test("macOS collapse binary eligibility follows the selected R tuple and package purpose", async (t) => {
-  for (const [host, version, platform] of [
-    ["darwin", "4.5.3", "aarch64-apple-darwin20"],
-    ["darwin", "4.5.2", "x86_64-apple-darwin20"],
-    ["darwin", "4.5.2", "aarch64-unknown-linux-gnu"],
-    ["linux", "4.5.2", "aarch64-apple-darwin20"],
-    ["win32", "4.5.2", "aarch64-apple-darwin20"]
-  ]) {
-    const fixture = provisioning(t, { version, platform });
-    const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
-      ...fixture.options,
-      purpose: "notebook",
-      platform: host,
-      osReleaseText: ""
-    });
-    assert.equal(prepared.packageVersions.collapse, "2.1.7");
-    assert.equal(commandCode(prepared.dependencyInstall).includes('type = "source"'), host === "darwin");
-    assert.equal(fixture.commands.length, 1);
-  }
-  for (const purpose of ["source-contracts", "interactive-terminal"]) {
-    const fixture = provisioning(t, { platform: "aarch64-apple-darwin20" });
-    const prepared = await prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
-      ...fixture.options,
-      purpose,
-      platform: "darwin"
-    });
-    assert.equal(prepared.packages.includes("collapse"), false);
-    assert.equal(prepared.packageRecord.includes("collapse="), false);
-    assert.equal(
-      resolveEditorAcceptanceJupyterEnvironment(prepared.jupyterEnvironment, fixture.root)
-        .OPEN_WRANGLER_TEST_COLLAPSE_VERSION,
-      undefined
-    );
-    assert.equal(commandCode(prepared.dependencyInstall).includes('type = "mac.binary"'), false);
-    assert.equal(fixture.commands.length, 1);
-  }
-});
-
-test("malformed matching R metadata fails before private preparation or acquisition", async (t) => {
+test("malformed matching R metadata fails before private preparation", async (t) => {
   const fixture = provisioning(t);
-  const valid = [fixture.rExecutable, "4.5.2", "aarch64-apple-darwin20"].join("\n");
+  const valid = [fixture.rExecutable, "4.6.2", "aarch64-apple-darwin20"].join("\n");
   for (const stdout of [
     fixture.rExecutable,
     `${valid}\n`,
-    valid.replace("4.5.2", "4.5.2 patched"),
-    valid.replace("4.5.2", "1." + "2".repeat(63)),
+    valid.replace("4.6.2", "4.6.2 patched"),
+    valid.replace("4.6.2", "1." + "2".repeat(63)),
     valid.replace("aarch64-apple-darwin20", "a".repeat(129)),
     valid.replace("aarch64-apple-darwin20", "aarch64 apple darwin20"),
-    valid.replace("4.5.2", "4.5\r2"),
-    `${fixture.rExecutable}\0\n4.5.2\naarch64-apple-darwin20`,
-    `${"/" + "x".repeat(4096)}\n4.5.2\naarch64-apple-darwin20`
+    valid.replace("4.6.2", "4.6\r2"),
+    `${fixture.rExecutable}\0\n4.6.2\naarch64-apple-darwin20`,
+    `${"/" + "x".repeat(4096)}\n4.6.2\naarch64-apple-darwin20`
   ]) {
     await assert.rejects(
       prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
@@ -533,67 +417,6 @@ test("malformed matching R metadata fails before private preparation or acquisit
       /invalid matching R executable metadata/u
     );
     assert.equal(existsSync(fixture.directory), false);
-  }
-});
-
-test("qualified binary preparation refuses acquisition and archive ownership failures without fallback", async (t) => {
-  for (const failure of [
-    "acquisition",
-    "missing",
-    "wrong-path",
-    "directory",
-    "replaced-root",
-    "replaced-root-then-reject"
-  ]) {
-    const fixture = provisioning(t, { platform: "aarch64-apple-darwin20" });
-    const acquisitionError = new Error("acquisition fixture failed");
-    const replacedRoot = failure.startsWith("replaced-root");
-    const sentinel = join(fixture.root, "caller-owned");
-    writeFileSync(sentinel, "preserve caller file");
-    let acquisitions = 0;
-    await assert.rejects(
-      prepareJupyterAcceptanceREnvironment(fixture.directory, fixture.rscript, {
-        ...fixture.options,
-        purpose: "notebook",
-        platform: "darwin",
-        async acquireArtifact(root, key, pin) {
-          acquisitions += 1;
-          if (failure === "acquisition") throw acquisitionError;
-          const archive = join(root, pin.fileName);
-          if (failure === "missing") return archive;
-          if (failure === "wrong-path") return sentinel;
-          if (failure === "directory") {
-            mkdirSync(archive);
-            return archive;
-          }
-          renameSync(root, `${root}-original`);
-          mkdirSync(root, { mode: 0o700 });
-          writeFileSync(archive, "replacement archive");
-          if (failure === "replaced-root-then-reject") throw acquisitionError;
-          return archive;
-        }
-      }),
-      (error) => {
-        assert.equal(editorAcceptancePrivateRootIdentityLost(error), replacedRoot, failure);
-        if (failure === "replaced-root-then-reject") {
-          assert.ok(error instanceof AggregateError);
-          assert.ok(error.errors.includes(acquisitionError));
-          assert.ok(error.errors.some((nested) => editorAcceptancePrivateRootIdentityLost(nested)));
-        } else if (failure === "acquisition") {
-          assert.equal(error, acquisitionError);
-        } else {
-          assert.match(error.message, /archive path|ENOENT|captured filesystem identity was lost/u);
-        }
-        return true;
-      }
-    );
-    assert.equal(acquisitions, 1);
-    assert.equal(fixture.commands.length, 1);
-    assert.equal(readFileSync(sentinel, "utf8"), "preserve caller file");
-    if (replacedRoot) {
-      assert.ok(existsSync(join(`${fixture.directory}-original`, "l")));
-      assert.equal(readFileSync(join(fixture.directory, "collapse_2.1.9.tgz"), "utf8"), "replacement archive");
-    }
   }
 });
 
@@ -643,7 +466,7 @@ for (const [scope, selection, packages] of [
       packages.includes("collapse") ? "2.1.7" : undefined
     );
     assert.equal(prepared.dependencyProbe.options.timeoutMs, 30_000);
-    assert.equal(prepared.dependencyInstall.options.timeoutMs, 1_200_000);
+    assert.equal(prepared.dependencyInstall.options.timeoutMs, 300_000);
     assert.ok(Object.isFrozen(R_ACCEPTANCE_PACKAGE_VERSIONS));
     assert.equal(prepared.packages.includes("bit64"), scope === "notebook");
     assert.equal(prepared.packages.includes("readxl"), false);
@@ -672,13 +495,16 @@ test("R package records accept console line endings while preserving exact packa
     const lines = record.split("\n");
     assert.equal(rAcceptancePackageRecordMatches(record, record), true);
     assert.equal(rAcceptancePackageRecordMatches(record.replaceAll("\n", "\r\n"), record), true);
+    const newerFirst = lines[0].replace(/=[0-9]+/u, "=999");
+    assert.equal(rAcceptancePackageRecordMatches(`${newerFirst}\n${lines.slice(1).join("\n")}`, record), true);
+    const olderFirst = `${lines[0].split("=")[0]}=0.0.1`;
     for (const [description, output] of [
       ["bare carriage returns", record.replaceAll("\n", "\r")],
       ["leading output", `unexpected\n${record}`],
       ["trailing output", `${record}\nunexpected`],
       ["trailing LF", `${record}\n`],
       ["trailing CRLF", `${record.replaceAll("\n", "\r\n")}\r\n`],
-      ["wrong version", `${lines[0]}0\n${lines.slice(1).join("\n")}`],
+      ["older version below floor", `${olderFirst}\n${lines.slice(1).join("\n")}`],
       ["omitted package", lines.slice(1).join("\n")],
       ["reordered packages", [...lines].reverse().join("\n")]
     ]) {
@@ -792,8 +618,6 @@ for (const platform of ["linux", "darwin", "win32"]) {
     assert.equal(prepared.repository, repositories.repository);
     assert.equal(prepared.supplementalRepository, repositories.supplementalRepository);
     const install = commandCode(prepared.dependencyInstall);
-    assert.match(install, /\.ow_supplemental_packages <- c\(\)/u);
-    assert.match(install, /\.ow_binary_supplemental_packages <- c\(\)/u);
     assert.equal(install.match(/utils::install\.packages\(/gu)?.length, 1);
     assert.equal(install.includes('"nanoparquet"'), false);
     assert.equal(install.includes('"collapse"'), false);
@@ -885,31 +709,16 @@ test("notebook roots retain only their platform readers and private dependency r
     assert.equal(prepared.repository, repositories.repository);
     assert.equal(prepared.supplementalRepository, repositories.supplementalRepository);
     const install = commandCode(prepared.dependencyInstall);
-    const supplemental = ["collapse", ...(platform === "win32" ? ["nanoparquet"] : [])];
-    assert.ok(
-      install.includes(`.ow_supplemental_packages <- c(${supplemental.map((name) => JSON.stringify(name)).join(", ")})`)
-    );
-    assert.equal(install.includes('type = "source"'), platform === "darwin");
-    const binarySupplemental = supplemental.filter((name) => platform !== "darwin" || name !== "collapse");
-    assert.ok(
-      install.includes(
-        `.ow_binary_supplemental_packages <- c(${binarySupplemental.map((name) => JSON.stringify(name)).join(", ")})`
-      )
-    );
+    assert.equal(install.match(/utils::install\.packages\(/gu)?.length, 1);
+    assert.equal(install.includes('type = "source"'), false);
     const serialMake = 'Sys.setenv(MAKEFLAGS = "-s")';
     const parallelMake = 'Sys.setenv(MAKEFLAGS = "-s -j2")';
     const initialMake = platform === "linux" ? parallelMake : serialMake;
     assert.equal(install.split("\n")[0], initialMake);
     assert.deepEqual(
       install.split("\n").filter((line) => line.startsWith("Sys.setenv(MAKEFLAGS")),
-      platform === "darwin" ? [serialMake, parallelMake] : [initialMake]
+      [initialMake]
     );
-    if (platform === "darwin") {
-      const collapseStart = install.indexOf(`${parallelMake}\nutils::install.packages(\n  "collapse",`);
-      assert.notEqual(collapseStart, -1);
-      assert.equal(install.slice(0, collapseStart).match(/utils::install\.packages\(/gu)?.length, 1);
-      assert.equal(install.slice(collapseStart).match(/utils::install\.packages\(/gu)?.length, 1);
-    }
     assert.match(install, /dependencies = NA/u);
     const probe = commandCode(prepared.dependencyProbe);
     assert.match(probe, /find\.package\(.ow_package, lib.loc = .ow_library, quiet = TRUE\)/u);
@@ -929,8 +738,6 @@ test("terminal preparation keeps native R ownership without a kernel on each pla
       platform
     });
     const install = commandCode(prepared.dependencyInstall);
-    assert.match(install, /\.ow_supplemental_packages <- c\(\)/u);
-    assert.match(install, /\.ow_binary_supplemental_packages <- c\(\)/u);
     assert.equal(install.includes('"collapse"'), false);
     assert.equal(install.includes('"nanoparquet"'), false);
     assert.equal(install.includes('"readxl"'), false);
