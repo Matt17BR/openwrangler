@@ -9,7 +9,7 @@ Building the VSIX requires:
 
 - Git.
 - Node.js `24.19.0` with its bundled npm `11.17.0` is the development, CI, and packaging version. The
-  supported development engine range is `^22.17.0 || ^24.0.0`; Node 23 is intentionally unsupported.
+  supported development engine range is `^22.17.0 || ^24.0.0 || ^26.0.0`; odd-numbered Node releases are unsupported.
 
 Use npm from the selected Node installation and keep `package-lock.json` in sync; do not substitute another package
 manager.
@@ -17,9 +17,8 @@ manager.
 Additional requirements depend on the workflow:
 
 - VS Code 1.96 or newer for the Extension Development Host.
-- Python 3.10 through 3.14 for Python workflows and Python development checks. Python 3.12 is the recommended
-  development version and runs the packaged-editor CI checks. The Python runtime contract job uses 3.10 to check
-  the oldest supported interpreter.
+- Python 3.10 or newer for Python workflows and Python development checks. PR `python-runtime` checks run on modern
+  Python (currently 3.15), while weekly cross-platform CI tests Python 3.10 compatibility.
 
 ## Clone and install
 
@@ -92,14 +91,14 @@ py -3.12 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e "python[dev]"
 ```
 
-Python 3.10, 3.11, 3.13, and 3.14 are also supported. Use the matching executable or Windows launcher selector when
+Any Python 3.10 or newer interpreter is supported. Use the matching executable or Windows launcher selector when
 you need to reproduce a version-specific result.
 
 ### Python selection for repository commands
 
 Commands such as `npm run lint:python` and `npm run test:python` use the checkout `.venv`
 by default. An active absolute `VIRTUAL_ENV` is also accepted. If the development interpreter is elsewhere, set
-`OPEN_WRANGLER_PYTHON` to the absolute path of an existing Python 3.10-3.14 executable.
+`OPEN_WRANGLER_PYTHON` to the absolute path of an existing Python 3.10 or newer executable.
 
 Linux native R contract tests also use this interpreter for process cancellation through kernel pidfds. That helper
 uses only the Python standard library; R dataframe execution remains native R. See [testing](docs/testing.md) for the

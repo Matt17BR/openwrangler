@@ -3,10 +3,9 @@
 Measured on December 24, 2026 with Open Wrangler v2.9.0 (commit `e177be3eccba8a970b68a75a9a6282df7b6fde11`) against
 Microsoft Data Wrangler 1.24.3 in desktop VS Code.
 
-The CSV inputs have 100,000 or 1 million rows and six columns, reusing the synthetic fixtures from the
-[earlier 2026-09-17 run](../2026-09-17-release-preparation/review.md#environment-and-input-data). Microsoft Data
-Wrangler was driven only through public VS Code UI controls. A separate heavy-load run uses an 11,674,495-row,
-15-column Parquet file (141.9 MB).
+The CSV inputs have 100,000 or 1 million rows and six columns, reusing the synthetic fixtures from the earlier
+2026-09-17 run. Microsoft Data Wrangler was driven only through public VS Code UI controls. A separate heavy-load run
+uses an 11,674,495-row, 15-column Parquet file (141.9 MB).
 
 ## CSV files
 
@@ -29,8 +28,7 @@ header profiles** are `id`, `amount` and `category`, with checked counts, ranges
 selecting `amount` and opening the native column profile drawer. Data Wrangler lower statistics below the 1280 by
 900 fold are excluded without scrolling; the three measured headers are fully visible. Amount can finish before all
 three headers; profiles may compute during opening, so these are display-availability measurements. Other columns
-may still be profiling. See the
-[retained endpoint method](../2026-09-17-release-preparation/review.md#opening-csv-files-and-seeing-their-profiles).
+may still be profiling, following the same endpoint method used in the archived 2026-09-17 run.
 
 Open Wrangler Polars had the lowest median at every endpoint. Open Wrangler Pandas was faster than Data Wrangler for
 grid readiness, row click, and the amount profile at both sizes, and close on the 100k three-header check (1.14 s vs
@@ -50,8 +48,8 @@ Before each observation, **Run R Document** started a fresh R process, loaded th
 Opening starts at the `r_frame` picker choice and ends when selecting ID 1 responds. That interval excludes document
 execution, CSV parsing and native input validation. The second interval includes selecting `amount` and revealing
 its column profile, with the expected counts, numeric statistics and completed 20-bin distribution. Statistics can
-compute during opening, so the second interval measures display availability, not isolated profile computation. See
-the [retained method](../2026-09-17-release-preparation/review.md#opening-native-duckdb-r-and-spark-frames).
+compute during opening, so the second interval measures display availability, not isolated profile computation,
+following the same R-document method used in the archived 2026-09-17 run.
 
 The R cohort ran on AC at 89% battery while not charging, with `powersave` and `performance`. No measured R attempt
 failed. Public tab closure and **File > Exit** completed normally. The editor exited with code zero, without forced
@@ -131,9 +129,8 @@ measure editor or webview first paint.
 
 ## Earlier runs
 
-Earlier runs ([2026-12-22](../2026-12-22-release-preparation/review.md),
-[2026-09-19](../2026-09-19-release-preparation/review.md), and
-[2026-09-17](../2026-09-17-release-preparation/review.md)) stay separate with their original versions and fixtures.
+Earlier runs ([2026-12-22](../2026-12-22-release-preparation/review.md) and the archived 2026-09-19 and 2026-09-17
+runs in git history) stay separate with their original versions and fixtures.
 
 ## Test machine and versions
 

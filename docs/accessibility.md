@@ -82,6 +82,12 @@ items: `Arrow Up` and `Arrow Down` move through formats, `Home` and `End` jump t
 When a session's total is unknown, `Ctrl/Cmd+End` advances only to the next permitted block instead of skipping
 directly to the final row.
 
+Multi-sheet Excel workbooks render a sheet-tab bar below the grid (`role="tablist"`). Focus a sheet tab and use
+`Arrow Left`, `Arrow Right`, `Home`, and `End` to move between sheets, and `Enter` or `Space` to switch sheets. CSV
+and TSV files include a collapsible inline import options bar whose inputs and **Apply** button are ordinary Tab stops.
+Live auto-refresh notices appear in a polite status bar (`role="status"`) with keyboard-focusable **Freeze snapshot**
+/ **Resume auto-refresh** and **Dismiss** buttons.
+
 The cell filter menu focuses its first enabled action, or the menu itself when no action is available. `Arrow Up` and
 `Arrow Down` move through enabled actions and wrap at the ends. `Home` and `End` move to the first and last action.
 `Escape` closes the menu and returns focus to the cell. Range selections also offer the formatted copy actions in the

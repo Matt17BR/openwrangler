@@ -28,8 +28,8 @@ Support four execution paths with distinct owners:
   and Quarto use the same process for supported R cells, without attaching to or replacing their render processes.
 - A local file session owns a private `Rscript` process bound to the exact file, format, import options and executable.
   It shares the managed process transport with documents but has no source-code document or live variable to execute.
-  Windows file sessions use a private process whose stdin closes for clean shutdown, with `taskkill /T /F` fallback
-  cleanup for descendants; document execution remains Linux/macOS.
+  Windows file and document sessions use a private process whose stdin closes for clean shutdown, with `taskkill /T /F`
+  fallback cleanup for descendants.
 
 Failed local file opens may repair packages through separate owned VS Code terminals after explicit confirmation.
 They retain the captured Rscript environment, wait for the failed runtime's cleanup and reopen the file in a fresh
@@ -64,7 +64,7 @@ R needs its own producer, decoder, native tests and generated-code checks. The s
 numeric capacity, package behavior or platform support across engines. Source preservation, trust, bounded transport
 and exact cleanup still apply to every path.
 
-The [stable R notebook scope](../feature-parity.md#first-stable-r-notebook-scope) defines supported frames and entry paths;
+The [stable R scope](../feature-parity.md#stable-r-scope) defines supported frames and entry paths;
 [Releasing](../releasing.md#release-candidate) owns continuing qualification. Terminal and document paths are assessed separately. New claims need direct native and
 generated-code evidence plus installed evidence for the advertised host path. File opening is assessed separately too.
 [Testing](../testing.md) and [CI](../ci.md)

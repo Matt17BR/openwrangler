@@ -6,7 +6,8 @@ immutable release-candidate qualification (`release-candidate.yml`).
 
 ## Pull requests
 
-Branch protection requires CodeQL and five fast PR checks:
+Branch protection requires CodeQL and five fast PR checks (plus conditional webview browser acceptance when webview
+files change):
 
 - **Source contracts (Node 24)** runs formatting, lint, type checks, generated protocol and reference checks,
   documentation checks, licenses, `npm run test:scripts` and Vitest, then verifies the build with Node 22.17.0.
@@ -30,9 +31,9 @@ skips unaffected runtime jobs (tested by `scripts/ci-docs-only.test.mjs`). Any u
 mismatched merge commit fails closed and runs every check.
 
 - **Documentation** (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `AGENTS.md`, `LICENSE`, `SECURITY.md`,
-  `docs/**/*.md`, `docs/performance/**/*.json`): skips browser acceptance, Python, R, Windows, ESLint, typecheck,
-  Vitest, Node 22 build and installed VS Code launches while still running formatting, docs/reference checks and VSIX
-  packaging verification.
+  `SUPPORT.md`, `THIRD_PARTY_NOTICES.md`, `docs/**/*.md`, `docs/performance/**/*.json`): skips browser acceptance,
+  Python, R, Windows, ESLint, typecheck, Vitest, Node 22 build and installed VS Code launches while still running
+  formatting, docs/reference checks and VSIX packaging verification.
 - **Webviews, component tests and non-runtime scripts** (`src/webviews/**`, `src/test/*.component.test.tsx`,
   non-Python/R `scripts/**`): skips Python, R and Windows. Browser acceptance runs only when webview source, shared
   code, package manifests, webview build inputs, or browser harness files change.

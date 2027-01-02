@@ -101,17 +101,18 @@ not attach the original notebook, cell output, or live dataframe.
 
 ## A source changed while it was open
 
-**Symptom.** A file-backed grid stops paging or an operation fails after the source was saved, replaced, resized,
-moved, or deleted. Open Wrangler asks you to reopen the file.
+**Symptom.** A watched file or notebook variable changes while open, or a file-backed grid stops paging after the
+source was replaced, moved, or deleted.
 
-**Likely cause.** A lazy file session is tied to the version of the source that was present when the session opened.
-Open Wrangler rejects later reads when that file no longer matches, so a stale session cannot mix rows from different
-source versions.
+**Likely cause.** A lazy file session is tied to the file version present when the session opened so it never mixes
+rows from different versions. When no cleaning steps or drafts are active (and auto-refresh is not paused with
+**Freeze snapshot**), Open Wrangler refreshes the view in place and shows a row/column delta pill. When cleaning steps
+exist or auto-refresh is paused, Open Wrangler shows a banner instead of silently altering your plan.
 
-**Safe recovery.** Let the external save or replacement finish and confirm that the expected file exists. Close the
-stale Open Wrangler editor, then open that file again with **Open in Open Wrangler**. Review the reopened schema,
-cleaning steps, draft, and viewing state before continuing, especially when columns or types changed. The source does
-not need to be rewritten, and Open Wrangler state does not need to be deleted.
+**Safe recovery.** Wait for the external write to finish, then click **Reload & replay plan** (or **Refresh variable**
+for notebook sessions) in the banner, or **Reload file** if the session has no steps. If the file was deleted and
+recreated or the backend reports a stale-file error, reopen it with **Open in Open Wrangler** and review any schema
+changes. The source does not need to be rewritten, and Open Wrangler state does not need to be deleted.
 
 **What to include in a report.** Include the file format, resolved dataframe engine, local or remote storage, what kind
 of external change occurred, which Open Wrangler action first noticed it, and whether a clean reopen succeeds. Share
@@ -127,11 +128,13 @@ dataframe engine cannot open the file with its current import options.
 the selected encoding, delimiter, or quote character. `openWrangler.defaultBackend` set to `auto` chooses among the compatible file engines; a pinned Pandas, Polars,
 DuckDB, or R setting does not fall back to another engine.
 
-**Safe recovery.** Run **Open Wrangler: Change Import Options**, or use **Import options** in the grid, and enter the
-file's exact delimiter, encoding, quote character, header choice, or Excel sheet. If the backend itself is the problem,
-set `openWrangler.defaultBackend` to `auto` in Settings, close the failed editor, and use **Open in Open Wrangler**
-again. In an already open file session, you can choose a compatible engine from the engine badge. Cancelling or
-failing a live import-options change leaves the last confirmed session open.
+**Safe recovery.** Use the inline CSV/TSV import options bar (or **Open Wrangler: Change Import Options** / **Import
+options** in the grid) to set the exact delimiter, encoding, quote character, header choice, skip rows, decimal
+separator, NA values, comment prefix, or row limit. For multi-sheet Excel workbooks, switch sheets from the bottom
+sheet-tab bar. If the backend itself is the problem, set `openWrangler.defaultBackend` to `auto` in Settings, close the
+failed editor, and use **Open in Open Wrangler** again. In an already open file session, you can choose a compatible
+engine from the engine badge. Cancelling or failing a live import-options change leaves the last confirmed session
+open.
 
 **What to include in a report.** Include the file format, backend preference, resolved engine if one opened, and the
 non-sensitive import options involved. For a delimiter or quote issue, include the character or its Unicode code point.
