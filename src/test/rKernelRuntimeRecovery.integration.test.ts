@@ -319,7 +319,7 @@ function controlledRKernel(
           [
             `__OPEN_WRANGLER_R_VARIABLES_START_${marker}__`,
             JSON.stringify({
-              protocolVersion: 1,
+              protocolVersion: R_KERNEL_TRANSPORT_VERSION,
               truncated: false,
               variables: [{ name: variable.name, dataframeFlavor: variable.dataframeFlavor }]
             }),

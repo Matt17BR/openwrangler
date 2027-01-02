@@ -8,9 +8,10 @@ import { buildRDependencyPreflightCode, R_DEPENDENCY_DIAGNOSTIC_PREFIX } from ".
 import type { RDataframeFlavor } from "./rFrameContract";
 import { captureSessionSourceFiles } from "../sessionOrigin";
 import type { SessionSourceProtection } from "../files/safeFileExport";
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { hasControlCharacter, hasExactKeys, hasUnpairedSurrogate } from "../../shared/runtimeGuards";
 
-const R_DISCOVERY_PROTOCOL_VERSION = 1;
+const R_DISCOVERY_PROTOCOL_VERSION = PROTOCOL_VERSION;
 const MAX_DISCOVERY_VARIABLES = 256;
 const MAX_DISCOVERY_SCANNED_BINDINGS = 4_096;
 const MAX_DISCOVERY_NAME_BYTES = 1_024;

@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, execFile } from "node:child_process";
+import { PROTOCOL_VERSION } from "../../shared/protocol";
 import { isRecord } from "../../shared/runtimeGuards";
 import { rStringExpression } from "./rCode";
 import {
@@ -16,7 +17,7 @@ import {
   type RTransportVariableDescriptor
 } from "./rTransportSessionClient";
 
-export const PROCESS_PROTOCOL_VERSION = 1;
+export const PROCESS_PROTOCOL_VERSION = PROTOCOL_VERSION;
 export const MAX_READY_BYTES = 64 * 1_024;
 export const MAX_DISCOVERY_VARIABLES = 256;
 export const MAX_VARIABLE_NAME_BYTES = 1_024;

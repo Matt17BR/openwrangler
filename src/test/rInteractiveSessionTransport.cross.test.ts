@@ -119,7 +119,7 @@ cat("exact-literals:ok")
         await writeFile(
           resolve(directory, "requests", `${requestId}.json`),
           JSON.stringify({
-            protocolVersion: 1,
+            protocolVersion: 5,
             requestId,
             kind: "evaluateAndDiscoverInteractiveVariables",
             code: "startup_orders <- data.frame(value = 1:3)",
@@ -145,7 +145,7 @@ cat("exact-literals:ok")
         expect(result).toMatchObject({ canonical: !ready, response: true });
         const response = JSON.parse(await readFile(responsePath, "utf8"));
         expect(response).toMatchObject({
-          protocolVersion: 1,
+          protocolVersion: 5,
           requestId,
           status: "ready",
           variables: [{ name: "startup_orders", dataframeFlavor: "r.data.frame" }]

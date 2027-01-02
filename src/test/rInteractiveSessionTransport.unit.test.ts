@@ -1894,7 +1894,7 @@ function mailboxNotificationRequestId(code: string): string {
 
 function discoveryNotification(requestId: string, variableName: string): string {
   return JSON.stringify({
-    protocolVersion: 1,
+    protocolVersion: R_KERNEL_TRANSPORT_VERSION,
     requestId,
     status: "ready",
     truncated: false,
@@ -1912,7 +1912,7 @@ async function writeMockAttachment(code: string, processId: number): Promise<voi
   await writeFile(
     JSON.parse(encodedPath) as string,
     JSON.stringify({
-      protocolVersion: 1,
+      protocolVersion: R_KERNEL_TRANSPORT_VERSION,
       nonce: JSON.parse(encodedNonce) as string,
       bundleId: JSON.parse(encodedBundleId) as string,
       processId
@@ -2101,14 +2101,18 @@ function exportTransportResponse(
 
 function interactiveResponse(request: { requestId: string; kind: string }): string {
   if (request.kind === "teardownInteractiveRuntime") {
-    return JSON.stringify({ protocolVersion: 1, requestId: request.requestId, status: "closed" });
+    return JSON.stringify({
+      protocolVersion: R_KERNEL_TRANSPORT_VERSION,
+      requestId: request.requestId,
+      status: "closed"
+    });
   }
   if (request.kind === "closeSession") {
     const sessionId = (request as { payload?: { sessionId?: string } }).payload?.sessionId;
     return kernelEnvelope(request.requestId, { kind: "closed", sessionId });
   }
   return JSON.stringify({
-    protocolVersion: 1,
+    protocolVersion: R_KERNEL_TRANSPORT_VERSION,
     requestId: request.requestId,
     status: "ready",
     truncated: false,

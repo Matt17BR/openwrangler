@@ -862,37 +862,41 @@ export function validatePivotWiderKey(value: unknown, label: string): void {
   }
 }
 
+const R_COLUMN_TYPES = new Set<RColumnType>([
+  "string",
+  "integer",
+  "float",
+  "boolean",
+  "datetime",
+  "date",
+  "duration",
+  "list",
+  "struct"
+]);
+
+const PREDICATE_OPERATORS = new Set<PredicateFilter["operator"]>([
+  "equals",
+  "notEquals",
+  "contains",
+  "startsWith",
+  "endsWith",
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "between",
+  "isNull",
+  "isNotNull",
+  "isNaN",
+  "isNotNaN"
+]);
+
 export function isRColumnType(value: unknown): value is RColumnType {
-  return new Set<RColumnType>([
-    "string",
-    "integer",
-    "float",
-    "boolean",
-    "datetime",
-    "date",
-    "duration",
-    "list",
-    "struct"
-  ]).has(value as RColumnType);
+  return R_COLUMN_TYPES.has(value as RColumnType);
 }
 
 export function isPredicateOperator(value: unknown): value is PredicateFilter["operator"] {
-  return new Set<PredicateFilter["operator"]>([
-    "equals",
-    "notEquals",
-    "contains",
-    "startsWith",
-    "endsWith",
-    "gt",
-    "gte",
-    "lt",
-    "lte",
-    "between",
-    "isNull",
-    "isNotNull",
-    "isNaN",
-    "isNotNaN"
-  ]).has(value as PredicateFilter["operator"]);
+  return PREDICATE_OPERATORS.has(value as PredicateFilter["operator"]);
 }
 
 export function validateRColumnSummaries(summaries: readonly ColumnSummary[]): void {
