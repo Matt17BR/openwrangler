@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Stable tag matching package.json on main, for example v2.9.0
+        description: Stable tag matching package.json on main, for example v2.11.0
         required: true
         type: string
 
@@ -62,7 +62,7 @@ jobs:
       - id: inspection_python
         uses: ./.github/actions/setup-python
         with:
-          python-version: "3.12"
+          python-version: "3.15"
           install: -e "python[dev]"
       - name: Audit published dependencies
         run: |
@@ -139,11 +139,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            python: "3.12"
+            python: "3.15"
           - os: macos-latest
-            python: "3.12"
+            python: "3.15"
           - os: windows-latest
-            python: "3.14"
+            python: "3.15"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -168,7 +168,7 @@ jobs:
           cache: none
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
-          r-version: "4.5.2"
+          r-version: "release"
           use-public-rspm: true
       - name: Install system ZeroMQ for IRkernel
         if: ${{ runner.os == 'macOS' }}

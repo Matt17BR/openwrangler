@@ -37,7 +37,7 @@ jobs:
   vscode:
     name: ${{ inputs.target == 'linux-python' && 'Local Python notebooks and files in VS Code; remote and R omitted' || inputs.target == 'linux-r' && 'R investigation in VS Code and Cursor; Python/file-input checks omitted' || 'Released Jupyter in VS Code and Cursor' }}
     if: ${{ inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && (inputs.target == 'linux-python' || inputs.target == 'linux-r')) }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,11 +46,11 @@ jobs:
           install: "false"
       - uses: ./.github/actions/setup-python
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         if: ${{ inputs.target == 'linux-all' || (github.event_name == 'workflow_dispatch' && inputs.target == 'linux-r') }}
         with:
-          r-version: "4.5.2"
+          r-version: "release"
           use-public-rspm: true
       - id: rscript
         name: Locate hosted Rscript
@@ -63,11 +63,7 @@ jobs:
             echo "Rscript did not resolve to an absolute executable." >&2
             exit 1
           fi
-          r_version="$(Rscript --vanilla -e 'cat(as.character(getRversion()))')"
-          if [[ "$r_version" != "4.5.2" ]]; then
-            echo "Expected hosted R 4.5.2, got $r_version." >&2
-            exit 1
-          fi
+          r_version="$(Rscript --vanilla -e 'if (getRversion() < "4.4.0") stop("Expected hosted R >= 4.4.0, got ", getRversion()); cat(as.character(getRversion()))')"
           printf 'executable=%s\n' "$rscript" >> "$GITHUB_OUTPUT"
           printf 'version=%s\n' "$r_version" >> "$GITHUB_OUTPUT"
           printf 'Hosted R: %s\n' "$r_version"
@@ -205,10 +201,10 @@ jobs:
           install: "false"
       - uses: ./.github/actions/setup-python
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
-          r-version: "4.5.2"
+          r-version: "release"
           use-public-rspm: true
       - name: Install system ZeroMQ for IRkernel
         run: brew install zeromq
@@ -219,7 +215,7 @@ jobs:
         shell: Rscript {0}
         run: |
           version <- as.character(getRversion())
-          if (!identical(version, "4.5.2")) stop("Expected hosted R 4.5.2, got ", version, ".")
+          if (getRversion() < "4.4.0") stop("Expected hosted R >= 4.4.0, got ", version, ".")
           executable <- normalizePath(file.path(R.home("bin"), "Rscript"), winslash = "/", mustWork = TRUE)
           if (!nzchar(executable) || grepl("[\r\n]", executable)) stop("Rscript resolved to an unsafe path.")
           output <- Sys.getenv("GITHUB_OUTPUT")
@@ -275,18 +271,18 @@ jobs:
           install: "false"
       - uses: ./.github/actions/setup-python
         with:
-          python-version: "3.14"
+          python-version: "3.15"
           cache: none
       - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
-          r-version: "4.5.2"
+          r-version: "release"
           use-public-rspm: true
       - id: rscript
         name: Locate hosted Rscript
         shell: Rscript {0}
         run: |
           version <- as.character(getRversion())
-          if (!identical(version, "4.5.2")) stop("Expected hosted R 4.5.2, got ", version, ".")
+          if (getRversion() < "4.4.0") stop("Expected hosted R >= 4.4.0, got ", version, ".")
           executable <- normalizePath(file.path(R.home("bin"), "Rscript.exe"), winslash = "/", mustWork = TRUE)
           if (!nzchar(executable) || grepl("[\r\n]", executable)) stop("Rscript resolved to an unsafe path.")
           output <- Sys.getenv("GITHUB_OUTPUT")

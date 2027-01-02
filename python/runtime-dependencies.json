@@ -15,7 +15,8 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "1.35.2" },
-          { "pythonVersion": "3.12", "version": "1.44.1" }
+          { "pythonVersion": "3.12", "version": "1.44.1" },
+          { "pythonVersion": "3.15", "version": "2.2.0" }
         ]
       }
     },
@@ -32,7 +33,7 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "1.5.4" },
-          { "pythonVersion": "3.12", "version": "2.0.1" }
+          { "pythonVersion": "3.15", "version": "2.0.1" }
         ]
       }
     },
@@ -63,7 +64,7 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "2.3.3" },
-          { "pythonVersion": "3.12", "version": "3.1.2" }
+          { "pythonVersion": "3.15", "version": "3.1.2" }
         ]
       }
     },
@@ -80,7 +81,8 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "25.0.0" },
-          { "pythonVersion": "3.12", "version": "26.0.1" }
+          { "pythonVersion": "3.12", "version": "26.0.1" },
+          { "pythonVersion": "3.15", "version": "27.0.0" }
         ]
       }
     },
@@ -125,7 +127,7 @@
         "minimumStatus": "qualified",
         "qualifiedCases": [
           { "pythonVersion": "3.12", "version": "9.15.0" },
-          { "pythonVersion": "3.12", "version": "9.16.1" }
+          { "pythonVersion": "3.15", "version": "9.16.1" }
         ]
       },
       "pythonCompatibility": {

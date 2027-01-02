@@ -122,6 +122,34 @@ test("ordinary Python edits (including deletions) skip R and unrelated Windows c
 test("Windows-sensitive Python edits enable Windows contracts while skipping R", () => {
   withMergeRepo(
     {
+      "python/openwrangler_runtime/engines/_duckdb_sql_primitives.py": "x = 1\n",
+      "python/runtime-dependencies.json": "{}\n"
+    },
+    (cwd) => {
+      writeRepoFile(cwd, "python/openwrangler_runtime/engines/_duckdb_sql_primitives.py", "x = 2\n");
+      writeRepoFile(cwd, "python/runtime-dependencies.json", '{"v":1}\n');
+    },
+    (cwd, env) => {
+      assert.deepEqual(proveRuntimeOmissions({ cwd, env }), {
+        docsOnly: false,
+        webviewOmittable: true,
+        rOmittable: true,
+        pythonOmittable: false,
+        windowsOmittable: false
+      });
+    }
+  );
+  withMergeRepo(
+    { "scripts/remote-jupyter/Dockerfile.r": "FROM rocker/r-ver:4.6.2\n" },
+    (cwd) => {
+      writeRepoFile(cwd, "scripts/remote-jupyter/Dockerfile.r", "FROM rocker/r-ver:4.6.2\nRUN true\n");
+    },
+    (cwd, env) => {
+      assert.equal(proveRuntimeOmissions({ cwd, env }).rOmittable, false);
+    }
+  );
+  withMergeRepo(
+    {
       "python/openwrangler_runtime/engines/duckdb_engine.py": "a = 1\n",
       "python/openwrangler_runtime/dependency_guard.py": "b = 1\n"
     },
