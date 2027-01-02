@@ -196,7 +196,7 @@ def _write_relation_export(
                     "DuckDB Feather export requires PyArrow in the selected Python environment. "
                     "Install pyarrow, then try the export again."
                 ) from error
-            table = relation.to_arrow_table() if hasattr(relation, "to_arrow_table") else relation.fetch_arrow_table()
+            table = relation.to_arrow_table()
             with _export_sink(path) as sink:
                 feather.write_feather(table, sink)
             return

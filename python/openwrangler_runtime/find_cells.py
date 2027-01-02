@@ -2,36 +2,57 @@
 
 from __future__ import annotations
 
+from array import array
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 Cell = tuple[int, int]
 
 
-def _lowest_bit(bits: int) -> int:
-    return (bits & -bits).bit_length() - 1
-
-
 @dataclass(frozen=True, slots=True)
 class FindMatches:
-    """Matches as ``(schema position, row bitset)`` pairs in ascending position, where bit ``r`` marks row ``r``."""
+    """Matches as ``(schema position, sorted matching row indices)`` pairs in ascending position."""
 
     rows: int
-    columns: tuple[tuple[int, int], ...]
+    columns: tuple[tuple[int, array[int]], ...]
     count: int
+
+    @classmethod
+    def from_row_indices(
+        cls,
+        rows: int,
+        positions: Sequence[int],
+        indices: Sequence[Sequence[int] | None],
+    ) -> FindMatches:
+        columns: list[tuple[int, array[int]]] = []
+        total = 0
+        for position, matched in sorted(zip(positions, indices, strict=True), key=lambda item: item[0]):
+            if not matched:
+                continue
+            arr = array("Q", matched)
+            columns.append((position, arr))
+            total += len(arr)
+        return cls(rows, tuple(columns), total)
 
     @classmethod
     def from_masks(cls, positions: Sequence[int], masks: Sequence[bytes | None]) -> FindMatches:
         rows = 0
-        columns: list[tuple[int, int]] = []
+        columns: list[tuple[int, array[int]]] = []
+        total = 0
         for position, mask in sorted(zip(positions, masks, strict=True), key=lambda item: item[0]):
             if mask is None:
                 continue
             rows = max(rows, len(mask))
-            bits = int(mask[::-1], 2)
-            if bits:
-                columns.append((position, bits))
-        return cls(rows, tuple(columns), sum(bits.bit_count() for _position, bits in columns))
+            matched = array("Q")
+            cursor = mask.find(b"1")
+            while cursor != -1:
+                matched.append(cursor)
+                cursor = mask.find(b"1", cursor + 1)
+            if matched:
+                columns.append((position, matched))
+                total += len(matched)
+        return cls(rows, tuple(columns), total)
 
     def step(self, start: Cell | None, *, backward: bool, inclusive: bool) -> Cell | None:
         """Return the next or previous match from ``start``, wrapping around the view."""
@@ -43,45 +64,64 @@ class FindMatches:
             if found is not None:
                 return found
         if backward:
-            return max((bits.bit_length() - 1, position) for position, bits in self.columns)
-        return min((_lowest_bit(bits), position) for position, bits in self.columns)
+            return max((rows[-1], position) for position, rows in self.columns)
+        return min((rows[0], position) for position, rows in self.columns)
 
     def ordinal(self, cell: Cell) -> int:
         """Return the one-based position of a matching cell among all matches."""
         row, column = cell
-        earlier_rows = (1 << row) - 1
-        return sum(
-            (bits & earlier_rows).bit_count() + (position <= column and bits >> row & 1)
-            for position, bits in self.columns
-        )
+        total = 0
+        for position, rows in self.columns:
+            idx = bisect_left(rows, row)
+            total += idx
+            if position <= column and idx < len(rows) and rows[idx] == row:
+                total += 1
+        return total
 
     def _after(self, start: Cell, inclusive: bool) -> Cell | None:
         row, column = start
-        same_row = [
-            position
-            for position, bits in self.columns
-            if (position > column or (inclusive and position == column)) and bits >> row & 1
-        ]
-        if same_row:
-            return row, min(same_row)
-        later = [
-            (row + 1 + _lowest_bit(shifted), position)
-            for position, bits in self.columns
-            if (shifted := bits >> (row + 1))
-        ]
-        return min(later) if later else None
+        best_same: int | None = None
+        best_later: Cell | None = None
+        for position, rows in self.columns:
+            if position > column or (inclusive and position == column):
+                idx = bisect_left(rows, row)
+                if idx < len(rows):
+                    candidate_row = rows[idx]
+                    if candidate_row == row:
+                        if best_same is None or position < best_same:
+                            best_same = position
+                    elif best_same is None:
+                        candidate = (candidate_row, position)
+                        if best_later is None or candidate < best_later:
+                            best_later = candidate
+            elif best_same is None:
+                idx = bisect_right(rows, row)
+                if idx < len(rows):
+                    candidate = (rows[idx], position)
+                    if best_later is None or candidate < best_later:
+                        best_later = candidate
+        return (row, best_same) if best_same is not None else best_later
 
     def _before(self, start: Cell, inclusive: bool) -> Cell | None:
         row, column = start
-        same_row = [
-            position
-            for position, bits in self.columns
-            if (position < column or (inclusive and position == column)) and bits >> row & 1
-        ]
-        if same_row:
-            return row, max(same_row)
-        earlier_rows = (1 << row) - 1
-        earlier = [
-            ((bits & earlier_rows).bit_length() - 1, position) for position, bits in self.columns if bits & earlier_rows
-        ]
-        return max(earlier) if earlier else None
+        best_same: int | None = None
+        best_earlier: Cell | None = None
+        for position, rows in self.columns:
+            if position < column or (inclusive and position == column):
+                idx = bisect_right(rows, row) - 1
+                if idx >= 0:
+                    candidate_row = rows[idx]
+                    if candidate_row == row:
+                        if best_same is None or position > best_same:
+                            best_same = position
+                    elif best_same is None:
+                        candidate = (candidate_row, position)
+                        if best_earlier is None or candidate > best_earlier:
+                            best_earlier = candidate
+            elif best_same is None:
+                idx = bisect_left(rows, row) - 1
+                if idx >= 0:
+                    candidate = (rows[idx], position)
+                    if best_earlier is None or candidate > best_earlier:
+                        best_earlier = candidate
+        return (row, best_same) if best_same is not None else best_earlier

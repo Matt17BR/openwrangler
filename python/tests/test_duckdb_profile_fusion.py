@@ -101,16 +101,14 @@ def test_duckdb_multicolumn_numeric_summary_fuses_fixed_aggregate_scans(
             [(0, "wide-id"), (1, "amount-id"), (2, "floating-id")],
         )
 
-        assert len(executions) == 7
+        assert len(executions) == 5
         assert all(connection is executions[0][0] for connection, _source_sql, _query in executions)
         assert {source_sql for _connection, source_sql, _query in executions} == {frame.sql}
-        *profile_queries, histogram_query = [query for _connection, _source, query in executions]
-        aggregate_queries = profile_queries[::2]
-        top_values_queries = profile_queries[1::2]
-        assert len(aggregate_queries) == 3
-        assert all(
-            query.count("stddev_samp") == 1 and query.count("median(") == 1 and query.count("count(DISTINCT CAST") == 1
-            for query in aggregate_queries
+        aggregate_query, *top_values_queries, histogram_query = [query for _connection, _source, query in executions]
+        assert (
+            aggregate_query.count("stddev_samp") == 3
+            and aggregate_query.count("median(") == 3
+            and aggregate_query.count("count(DISTINCT CAST") == 3
         )
         assert len(top_values_queries) == 3
         assert all("GROUP BY" in query and "ORDER BY value_count DESC" in query for query in top_values_queries)

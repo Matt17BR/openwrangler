@@ -526,13 +526,13 @@ def test_session_reuses_matches_until_the_view_changes(tmp_path: Path, monkeypat
     session_id = opened["metadata"]["sessionId"]
     session = manager.sessions[session_id]
     calls = []
-    find_masks = session.engine.find_masks
+    find_row_indices = session.engine.find_row_indices
 
     def counted(*args: Any) -> Any:
         calls.append(args[2])
-        return find_masks(*args)
+        return find_row_indices(*args)
 
-    monkeypatch.setattr(session.engine, "find_masks", counted)
+    monkeypatch.setattr(session.engine, "find_row_indices", counted)
     by_score = {"logic": "and", "filters": [], "sort": [{"column": "score", "direction": "desc", "nulls": "last"}]}
     try:
         first = manager.find_cells(session_id, 0, EMPTY, "a")

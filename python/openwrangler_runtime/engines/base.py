@@ -1111,6 +1111,26 @@ class DataFrameEngine(ABC):
         """
         raise EngineError(f"Find is unavailable for {self.name} dataframes.")
 
+    def find_row_indices(
+        self, frame: Any, positions: Sequence[int], query: FindQuery
+    ) -> tuple[int, list[Sequence[int] | None]]:
+        """Return ``(total_rows, per_position_sorted_row_indices)`` for cells matching ``query``."""
+        masks = self.find_masks(frame, positions, query)
+        total_rows = 0
+        indices: list[Sequence[int] | None] = []
+        for mask in masks:
+            if mask is None:
+                indices.append(None)
+                continue
+            total_rows = max(total_rows, len(mask))
+            matched: list[int] = []
+            cursor = mask.find(b"1")
+            while cursor != -1:
+                matched.append(cursor)
+                cursor = mask.find(b"1", cursor + 1)
+            indices.append(matched if matched else None)
+        return total_rows, indices
+
     def validate_transform_preflight(
         self,
         frame: Any,
