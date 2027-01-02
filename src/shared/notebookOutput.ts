@@ -55,7 +55,7 @@ export function normalizeNotebookOutputPayload(value: unknown): NotebookOutputPa
   if (!isSavedNotebookMetadata(openedMetadata) || !isSavedNotebookGridPage(page, openedMetadata)) return undefined;
   if (!isCanonicalSavedOutput(openedMetadata, page)) return undefined;
   if (!isWithinSavedOutputBudget(openedMetadata, page)) return undefined;
-  if (!hasBoundedSavedOutputFields(openedMetadata, page, [])) return undefined;
+  if (!hasBoundedSavedOutputFields(openedMetadata, page)) return undefined;
   if (
     page.offset !== 0 ||
     page.rows.length > page.totalRows ||
@@ -191,7 +191,7 @@ function isWithinSavedOutputBudget(metadata: SessionMetadata, page: GridPage): b
   return true;
 }
 
-function hasBoundedSavedOutputFields(metadata: SessionMetadata, page: GridPage, summaries: ColumnSummary[]): boolean {
+function hasBoundedSavedOutputFields(metadata: SessionMetadata, page: GridPage): boolean {
   if (
     exceedsCodePointLimit(metadata.source.label, NOTEBOOK_OUTPUT_LIMITS.labelCharacters) ||
     (metadata.source.variableName !== undefined &&
@@ -210,12 +210,6 @@ function hasBoundedSavedOutputFields(metadata: SessionMetadata, page: GridPage, 
       (row) =>
         boundedColumnText(row.id) &&
         row.values.every((cell) => !exceedsCodePointLimit(cell.display, NOTEBOOK_OUTPUT_LIMITS.cellCharacters))
-    ) ||
-    !summaries.every(
-      (summary) =>
-        boundedColumnText(summary.column) &&
-        boundedColumnText(summary.rawType) &&
-        summary.topValues.every((item) => !exceedsCodePointLimit(item.value, NOTEBOOK_OUTPUT_LIMITS.cellCharacters))
     )
   ) {
     return false;

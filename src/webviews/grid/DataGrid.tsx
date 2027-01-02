@@ -1019,19 +1019,20 @@ export function DataGrid({
       outlierColumnIds,
       selectedNumericRange
     );
-    const directActions = onRequestOperationIntent
-      ? directCellActions(
-          metadata,
-          column,
-          cell,
-          existingColumnNames,
-          viewControlsDisabled
-            ? viewControlsDisabledReason
-            : busy
-              ? "Wait for the current request to finish before applying a cleaning operation."
-              : undefined
-        )
-      : undefined;
+    const directActions =
+      cellMenuOpen && onRequestOperationIntent
+        ? directCellActions(
+            metadata,
+            column,
+            cell,
+            existingColumnNames,
+            viewControlsDisabled
+              ? viewControlsDisabledReason
+              : busy
+                ? "Wait for the current request to finish before applying a cleaning operation."
+                : undefined
+          )
+        : undefined;
     return (
       <GridDataCell
         key={`${row.id}-${column.id}`}
