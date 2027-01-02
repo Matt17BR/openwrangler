@@ -413,12 +413,30 @@ def _format_number(value: float) -> str:
     return format(value, ".15g")
 
 
-def _outlier_counts(
-    summary: Mapping[str, Any], sample: Sequence[Any]
-) -> tuple[int, float | None, float | None, list[str]]:
+def display_text(value: Any) -> str:
+    return _display_text(value)
+
+
+def bounded_text(value: str, maximum: int = MAX_CATEGORY_TEXT_LENGTH) -> str:
+    return _bounded_text(value, maximum)
+
+
+def bounded_examples(values: Sequence[str]) -> list[str]:
+    return _bounded_examples(values)
+
+
+def date_format_for_text(value: str) -> tuple[str, bool] | None:
+    return _date_format(value)
+
+
+def format_number(value: float) -> str:
+    return _format_number(value)
+
+
+def outlier_bounds(summary: Mapping[str, Any]) -> tuple[float, float] | None:
     numeric = summary.get("numeric")
     if not isinstance(numeric, Mapping):
-        return 0, None, None, []
+        return None
     q1 = numeric.get("q1")
     q3 = numeric.get("q3")
     mean = numeric.get("mean")
@@ -440,6 +458,19 @@ def _outlier_counts(
         lower = float(mean) - 3 * float(std)
         upper = float(mean) + 3 * float(std)
     if lower is None or upper is None or not math.isfinite(lower) or not math.isfinite(upper):
+        return None
+    return lower, upper
+
+
+def _outlier_counts(
+    summary: Mapping[str, Any], sample: Sequence[Any]
+) -> tuple[int, float | None, float | None, list[str]]:
+    bounds = outlier_bounds(summary)
+    if bounds is None:
+        return 0, None, None, []
+    lower, upper = bounds
+    numeric = summary.get("numeric")
+    if not isinstance(numeric, Mapping):
         return 0, None, None, []
     outliers: list[str] = []
     count = 0
@@ -630,6 +661,150 @@ def build_data_health_findings(
                         f"outside {_format_number(lower)} to {_format_number(upper)}.",
                         count,
                         examples,
+                        {
+                            "kind": "filterRows",
+                            "params": {
+                                "filterModel": {
+                                    "filters": [
+                                        {
+                                            "column": reference,
+                                            "type": column_type,
+                                            "logic": "and",
+                                            "predicates": [
+                                                {
+                                                    "kind": "predicate",
+                                                    "operator": "between",
+                                                    "value": _format_number(lower_value),
+                                                    "secondValue": _format_number(upper_value),
+                                                }
+                                            ],
+                                        }
+                                    ],
+                                    "sort": [],
+                                }
+                            },
+                        },
+                    )
+
+        if (
+            total > 0
+            and missing == 0
+            and distinct == total
+            and column_type in {"string", "integer", "float", "decimal", "boolean", "datetime", "date", "duration"}
+        ):
+            top_values = summary.get("topValues", [])
+            add_finding(
+                "candidatePrimaryKey",
+                "info",
+                f'"{column_name}" has no missing values and all {total:,} values are distinct; it can identify rows.',
+                total,
+                [value["value"] for value in top_values[:3]],
+                {"kind": "dropDuplicates", "params": {"columns": [reference], "keep": "first"}},
+            )
+
+    return findings
+
+
+def build_data_health_findings_from_stats(
+    schema: Sequence[Mapping[str, Any]],
+    summaries: Sequence[Mapping[str, Any]],
+    column_stats: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build exact full-table data health findings from native engine column statistics."""
+    summary_by_id = {str(summary["columnId"]): summary for summary in summaries}
+    findings: list[dict[str, Any]] = []
+    for column in schema:
+        column_id = str(column["id"])
+        summary = summary_by_id.get(column_id)
+        if summary is None:
+            continue
+        column_name = str(column["name"])
+        column_type = str(column["type"])
+        reference = _column_reference(column)
+        total = int(summary["totalCount"])
+        missing = int(summary["nullCount"]) + int(summary["nanCount"])
+        valid = max(0, total - missing)
+        distinct = summary.get("distinctCount")
+        col_stats = column_stats.get(column_id, {})
+        add_finding = partial(_append_health_finding, findings, column_id, column_name)
+
+        if valid > 0 and distinct == 1:
+            add_finding(
+                "constantColumn",
+                "warning",
+                f'All {valid:,} non-missing values in "{column_name}" are identical.',
+                valid,
+                [value["value"] for value in summary.get("topValues", [])[:1]],
+                {"kind": "dropColumns", "params": {"columns": [reference]}},
+            )
+
+        if total > 0 and missing > 0 and missing / total >= 0.95:
+            percent = (missing / total) * 100
+            add_finding(
+                "nearAllNull",
+                "warning",
+                f'{missing:,} of {total:,} values ({percent:.1f}%) in "{column_name}" are missing.',
+                missing,
+                [],
+                {"kind": "dropColumns", "params": {"columns": [reference]}},
+            )
+
+        if column_type == "string":
+            ws = col_stats.get("whitespace")
+            if ws and ws["count"] > 0:
+                add_finding(
+                    "leadingTrailingWhitespace",
+                    "warning",
+                    f"{int(ws['count']):,} values in {json.dumps(column_name)} have leading or trailing whitespace.",
+                    int(ws["count"]),
+                    ws["examples"],
+                    {"kind": "stripText", "params": {"columns": [reference]}},
+                )
+
+            case_info = col_stats.get("caseInconsistency")
+            if case_info and case_info["count"] > 0:
+                add_finding(
+                    "caseInconsistency",
+                    "warning",
+                    f'"{column_name}" contains values that differ only by letter case.',
+                    int(case_info["count"]),
+                    case_info["examples"],
+                    {"kind": "lowerText", "params": {"columns": [reference]}},
+                )
+
+            date_info = col_stats.get("mixedDateFormats")
+            if date_info and len(date_info["formats"]) >= 2:
+                format_names = ", ".join(date_info["formats"])
+                add_finding(
+                    "mixedDateFormats",
+                    "warning",
+                    f'"{column_name}" mixes {len(date_info["formats"])} date formats ({format_names}).',
+                    int(date_info["count"]),
+                    date_info["examples"],
+                    {
+                        "kind": "castColumn",
+                        "params": {
+                            "columns": [reference],
+                            "dtype": "datetime" if date_info["hasTime"] else "date",
+                        },
+                    },
+                )
+
+        if column_type in NUMERIC_COLUMN_TYPES:
+            out = col_stats.get("outliers")
+            if out and out["count"] > 0:
+                lower = float(out["lower"])
+                upper = float(out["upper"])
+                lower_value = float(math.ceil(lower)) if column_type == "integer" else lower
+                upper_value = float(math.floor(upper)) if column_type == "integer" else upper
+                if lower_value <= upper_value:
+                    add_finding(
+                        "extremeOutliers",
+                        "warning",
+                        f"{json.dumps(column_name)} has {int(out['count']):,} extreme outliers "
+                        f"outside {_format_number(lower)} to {_format_number(upper)}.",
+                        int(out["count"]),
+                        out["examples"],
                         {
                             "kind": "filterRows",
                             "params": {

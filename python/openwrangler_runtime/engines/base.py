@@ -1044,6 +1044,16 @@ class DataFrameEngine(ABC):
         """Read at most ``limit`` non-missing values per column for on-demand data health checks."""
         raise EngineError(f"Data health scanning is unavailable for {self.name} dataframes.")
 
+    def data_health_column_stats(
+        self,
+        frame: Any,
+        schema: Sequence[Mapping[str, Any]],
+        summaries: Sequence[Mapping[str, Any]],
+        projection: Sequence[tuple[int, str]],
+    ) -> dict[str, dict[str, Any]] | None:
+        """Compute full-table native data-health statistics, or return None to fall back to sampling."""
+        return None
+
     def pair_analysis(
         self,
         frame: Any,
