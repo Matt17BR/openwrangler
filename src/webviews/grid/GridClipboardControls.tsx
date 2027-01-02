@@ -3,14 +3,15 @@ import { flushSync } from "react-dom";
 import type { ColumnSchema, LiveGridPage, SessionMetadata } from "../../shared/protocol";
 import {
   buildGridClipboardPayload,
+  checkGridClipboardAvailability,
   collapsedGridClipboardSelection,
   extendGridClipboardSelection,
   gridClipboardSelectionContains,
   gridClipboardSelectionDescription,
   tryAcquireGridClipboardWrite,
   type GridCellCoordinate,
+  type GridClipboardAvailability,
   type GridClipboardMode,
-  type GridClipboardResult,
   type GridClipboardSelection
 } from "./gridClipboard";
 import {
@@ -41,7 +42,7 @@ interface GridClipboardController {
   isRangeSelected(coordinate: GridCellCoordinate): boolean;
   isSelected(coordinate: GridCellCoordinate): boolean;
   resetSelection(coordinate: GridCellCoordinate): void;
-  results: Record<GridClipboardMode, GridClipboardResult>;
+  results: Record<GridClipboardMode, GridClipboardAvailability>;
   selectCell(coordinate: GridCellCoordinate, extend: boolean): void;
   selectColumn(column: ColumnSchema): void;
   selectionDescription: string;
@@ -122,13 +123,13 @@ export function useGridClipboard({
   }, [contextId, invalidateSelectionOwner]);
   const rectangleResults = useMemo(
     () => ({
-      cell: buildGridClipboardPayload({ mode: "cell", selection, contextId, schema, page }),
-      row: buildGridClipboardPayload({ mode: "row", selection, contextId, schema, page }),
-      range: buildGridClipboardPayload({ mode: "range", selection, contextId, schema, page })
+      cell: checkGridClipboardAvailability({ mode: "cell", selection, contextId, schema, page }),
+      row: checkGridClipboardAvailability({ mode: "row", selection, contextId, schema, page }),
+      range: checkGridClipboardAvailability({ mode: "range", selection, contextId, schema, page })
     }),
     [contextId, page, schema, selection]
   );
-  const results = useMemo<Record<GridClipboardMode, GridClipboardResult>>(() => {
+  const results = useMemo<Record<GridClipboardMode, GridClipboardAvailability>>(() => {
     if (!wholeColumn.selectedColumnId) return rectangleResults;
     return {
       cell: { ok: false, reason: wholeColumnOwnsCopyReason },
@@ -218,14 +219,17 @@ export function useGridClipboard({
         return false;
       }
       try {
-        const result = results[mode];
+        const availability = results[mode];
+        const result = !availability.ok
+          ? availability
+          : buildGridClipboardPayload({ mode, selection, contextId, schema, page });
         const actionGeneration = ++copyActionGenerationRef.current;
         const actionContextId = contextIdRef.current;
         const ownsAction = (): boolean =>
           mountedRef.current &&
           copyActionGenerationRef.current === actionGeneration &&
           contextIdRef.current === actionContextId &&
-          resultsRef.current[mode] === result;
+          resultsRef.current[mode] === availability;
         const ownsResult = (): boolean => {
           if (!ownsAction() || !(additionalOwnership?.() ?? true)) return false;
           return ownsAction();
@@ -290,7 +294,7 @@ export function useGridClipboard({
         clipboardWrite.release();
       }
     },
-    [results]
+    [contextId, page, results, schema, selection]
   );
   const copyFormatted = useCallback(
     async (format: GridClipboardFormat, additionalOwnership?: () => boolean): Promise<boolean> => {
@@ -458,7 +462,7 @@ export function GridClipboardControls({ controller }: { controller: GridClipboar
       {(["cell", "row", "range"] as const).map((mode) => {
         const result = controller.results[mode];
         const label = mode === "cell" ? "Copy cell" : mode === "row" ? "Copy row" : "Copy range";
-        const title = result.ok && mode === "row" && !result.payload.completeRow ? "Copy loaded row columns" : label;
+        const title = result.ok && mode === "row" && !result.completeRow ? "Copy loaded row columns" : label;
         return (
           <button
             key={mode}

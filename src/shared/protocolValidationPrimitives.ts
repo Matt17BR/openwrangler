@@ -68,14 +68,27 @@ export function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
 }
 
 export function isCellValue(value: unknown): boolean {
-  const candidate = exactRecord(value, ["kind", "display", "isNull", "isNaN"], ["raw", "sign"]);
+  if (!isRecord(value)) return false;
+  if (
+    !Object.prototype.hasOwnProperty.call(value, "kind") ||
+    !Object.prototype.hasOwnProperty.call(value, "display") ||
+    !Object.prototype.hasOwnProperty.call(value, "isNull") ||
+    !Object.prototype.hasOwnProperty.call(value, "isNaN")
+  ) {
+    return false;
+  }
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (key !== "kind" && key !== "display" && key !== "isNull" && key !== "isNaN" && key !== "raw" && key !== "sign") {
+      return false;
+    }
+  }
   return (
-    candidate !== undefined &&
-    isEnumMember(candidate.kind, CELL_KINDS) &&
-    isString(candidate.display) &&
-    isBoolean(candidate.isNull) &&
-    isBoolean(candidate.isNaN) &&
-    optional(candidate, "sign", (sign) => sign === -1 || sign === 1)
+    isEnumMember(value.kind, CELL_KINDS) &&
+    isString(value.display) &&
+    isBoolean(value.isNull) &&
+    isBoolean(value.isNaN) &&
+    optional(value, "sign", (sign) => sign === -1 || sign === 1)
   );
 }
 
@@ -85,9 +98,13 @@ export function exactRecord(
   optionalKeys: readonly string[] = []
 ): UnknownRecord | undefined {
   if (!isRecord(value)) return undefined;
-  const allowed = new Set([...required, ...optionalKeys]);
-  if (Object.keys(value).some((key) => !allowed.has(key))) return undefined;
-  if (required.some((key) => !Object.prototype.hasOwnProperty.call(value, key))) return undefined;
+  for (let index = 0; index < required.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(value, required[index]!)) return undefined;
+  }
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    if (!required.includes(key) && !optionalKeys.includes(key)) return undefined;
+  }
   return value;
 }
 

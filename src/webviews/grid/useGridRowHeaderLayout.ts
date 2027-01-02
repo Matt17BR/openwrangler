@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { DataRow, RowAxis } from "../../shared/protocol";
 
 const minimumRowHeaderWidth = 58;
@@ -28,8 +28,13 @@ export function useGridRowHeaderLayout(
 ): GridRowHeaderLayout {
   const rowAxisHeader = rowAxisHeaderLabel(rowAxis);
   const axisSignature = rowAxisSignature(rowAxis);
-  const hasLabels = rows.some((row) => row.rowLabel !== undefined) || rowAxisHeader !== undefined;
-  const nextWidth = rowHeaderWidthForRows(rows, rowCount, rowAxisHeader);
+  const { hasLabels, nextWidth } = useMemo(
+    () => ({
+      hasLabels: rowAxisHeader !== undefined || rows.some((row) => row.rowLabel !== undefined),
+      nextWidth: rowHeaderWidthForRows(rows, rowCount, rowAxisHeader)
+    }),
+    [rowAxisHeader, rowCount, rows]
+  );
   const [state, setState] = useState<GridRowHeaderLayoutState>({
     sessionId,
     axisSignature,
@@ -66,11 +71,28 @@ function rowAxisHeaderLabel(rowAxis: RowAxis | undefined): string | undefined {
   return names.length > 0 ? names.join(" / ") : "Index";
 }
 
+function codePointLength(value: string): number {
+  let count = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+
 function rowHeaderWidthForRows(rows: readonly DataRow[], rowCount: number, header?: string): number {
-  const longestLabel = rows.reduce(
-    (longest, row) => Math.max(longest, row.rowLabel === undefined ? 0 : Array.from(row.rowLabel).length),
-    header === undefined ? 0 : Array.from(header).length
-  );
+  let longestLabel = header === undefined ? 0 : codePointLength(header);
+  for (let index = 0; index < rows.length; index += 1) {
+    const label = rows[index]!.rowLabel;
+    if (label !== undefined) {
+      const len = codePointLength(label);
+      if (len > longestLabel) longestLabel = len;
+    }
+  }
   if (longestLabel === 0) {
     const longestRowNumber = String(Math.max(1, rowCount)).length;
     return Math.max(minimumRowHeaderWidth, longestRowNumber * rowLabelCharacterWidth + rowLabelHorizontalPadding);

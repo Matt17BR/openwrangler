@@ -80,14 +80,59 @@ export function gridClipboardFormatLabel(format: GridClipboardFormat): string {
   }
 }
 
-export function formattedGridClipboardCopyReason(input: {
+export function formattedGridClipboardCopyReason({
+  selection,
+  contextId,
+  schema,
+  page
+}: {
   selection: GridClipboardSelection;
   contextId: string;
   schema: readonly ColumnSchema[];
   page: LiveGridPage;
 }): string | undefined {
-  const plan = planFormattedSelection(input);
-  return plan.ok ? undefined : plan.reason;
+  if (selection.contextId !== contextId) {
+    return "Select a cell in the current data view before copying.";
+  }
+  if (schema.length === 0 || page.rows.length === 0) {
+    return "There are no loaded cells to copy.";
+  }
+  const bounds = gridClipboardSelectionBounds(selection);
+  if (
+    bounds.firstRow < 0 ||
+    bounds.lastRow < bounds.firstRow ||
+    bounds.firstColumn < 0 ||
+    bounds.lastColumn >= schema.length
+  ) {
+    return "The selection is outside the current data view.";
+  }
+  const totalRowCount = bounds.lastRow - bounds.firstRow + 1;
+  const totalColumnCount = bounds.lastColumn - bounds.firstColumn + 1;
+  const columnCount = Math.min(totalColumnCount, maximumFormattedClipboardColumns);
+  const rowCount = Math.min(
+    totalRowCount,
+    maximumFormattedClipboardRows,
+    Math.max(1, Math.floor(maximumFormattedClipboardCells / columnCount))
+  );
+  const pageColumnById = new Map(page.columnIds.map((columnId, index) => [columnId, index]));
+  const columnPositions: number[] = [];
+  for (let offset = 0; offset < columnCount; offset += 1) {
+    const column = schema[bounds.firstColumn + offset];
+    const position = column ? pageColumnById.get(column.id) : undefined;
+    if (position === undefined) {
+      return "Wait for every selected column to load before copying.";
+    }
+    columnPositions.push(position);
+  }
+  const rowsByNumber = new Map(page.rows.map((row) => [row.rowNumber, row]));
+  for (let offset = 0; offset < rowCount; offset += 1) {
+    const row = rowsByNumber.get(bounds.firstRow + offset);
+    if (!row) return "Wait for every selected row to load before copying.";
+    for (const position of columnPositions) {
+      if (!row.values[position]) return "Wait for every selected cell to load before copying.";
+    }
+  }
+  return undefined;
 }
 
 export function buildFormattedGridClipboard(input: {

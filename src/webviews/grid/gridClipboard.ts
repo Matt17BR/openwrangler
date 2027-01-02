@@ -161,7 +161,24 @@ export function gridClipboardSelectionDescription(selection: GridClipboardSelect
     : `${rows.toLocaleString()} ${rows === 1 ? "row" : "rows"} by ${columns.toLocaleString()} ${columns === 1 ? "column" : "columns"} selected`;
 }
 
-export function buildGridClipboardPayload({
+export type GridClipboardAvailability =
+  { readonly ok: true; readonly completeRow: boolean } | { readonly ok: false; readonly reason: string };
+
+interface ResolvedClipboardScope {
+  readonly bounds: {
+    readonly firstRow: number;
+    readonly lastRow: number;
+    readonly firstColumn: number;
+    readonly lastColumn: number;
+  };
+  readonly rowCount: number;
+  readonly columnCount: number;
+  readonly columnPositions: readonly number[];
+  readonly rowsByNumber: ReadonlyMap<number, LiveGridPage["rows"][number]>;
+  readonly completeRow: boolean;
+}
+
+function resolveGridClipboardScope({
   mode,
   selection,
   contextId,
@@ -173,7 +190,7 @@ export function buildGridClipboardPayload({
   contextId: string;
   schema: readonly ColumnSchema[];
   page: LiveGridPage;
-}): GridClipboardResult {
+}): { readonly ok: true; readonly scope: ResolvedClipboardScope } | { readonly ok: false; readonly reason: string } {
   if (selection.contextId !== contextId) {
     return { ok: false, reason: "Select a cell in the current data view before copying." };
   }
@@ -183,21 +200,14 @@ export function buildGridClipboardPayload({
 
   const selectedBounds = gridClipboardSelectionBounds(selection);
   const bounds =
-    mode === "cell"
+    mode === "cell" || mode === "row"
       ? {
           firstRow: selection.focus.row,
           lastRow: selection.focus.row,
           firstColumn: selection.focus.column,
           lastColumn: selection.focus.column
         }
-      : mode === "row"
-        ? {
-            firstRow: selection.focus.row,
-            lastRow: selection.focus.row,
-            firstColumn: selection.focus.column,
-            lastColumn: selection.focus.column
-          }
-        : selectedBounds;
+      : selectedBounds;
   if (
     bounds.firstRow < 0 ||
     bounds.lastRow < bounds.firstRow ||
@@ -233,13 +243,49 @@ export function buildGridClipboardPayload({
     }
     columnPositions.push(pageColumn);
   }
+  for (let rowNumber = bounds.firstRow; rowNumber <= bounds.lastRow; rowNumber += 1) {
+    const row = rowsByNumber.get(rowNumber);
+    if (!row) return { ok: false, reason: "Wait for every selected row to load before copying." };
+    for (const column of columnPositions) {
+      if (!row.values[column]) return { ok: false, reason: "Wait for every selected cell to load before copying." };
+    }
+  }
+  const completeRow =
+    mode !== "row" || (columnCount === schema.length && schema.every((column) => loadedColumnIds.has(column.id)));
+  return {
+    ok: true,
+    scope: { bounds, rowCount, columnCount, columnPositions, rowsByNumber, completeRow }
+  };
+}
+
+export function checkGridClipboardAvailability(input: {
+  mode: GridClipboardMode;
+  selection: GridClipboardSelection;
+  contextId: string;
+  schema: readonly ColumnSchema[];
+  page: LiveGridPage;
+}): GridClipboardAvailability {
+  const resolved = resolveGridClipboardScope(input);
+  return resolved.ok ? { ok: true, completeRow: resolved.scope.completeRow } : resolved;
+}
+
+export function buildGridClipboardPayload(input: {
+  mode: GridClipboardMode;
+  selection: GridClipboardSelection;
+  contextId: string;
+  schema: readonly ColumnSchema[];
+  page: LiveGridPage;
+}): GridClipboardResult {
+  const resolved = resolveGridClipboardScope(input);
+  if (!resolved.ok) return resolved;
+  const { bounds, rowCount, columnCount, columnPositions, rowsByNumber, completeRow } = resolved.scope;
+  const { mode } = input;
 
   const outputRows: string[] = [];
   let outputBytes = 0;
   let includesRowLabel = false;
   for (let rowNumber = bounds.firstRow; rowNumber <= bounds.lastRow; rowNumber += 1) {
-    const row = rowsByNumber.get(rowNumber);
-    if (!row) return { ok: false, reason: "Wait for every selected row to load before copying." };
+    const row = rowsByNumber.get(rowNumber)!;
     const fields: string[] = [];
     const appendField = (value: string, userDerivedString: boolean): boolean => {
       const separatorBytes = fields.length === 0 ? (outputRows.length === 0 ? 0 : 1) : 1;
@@ -255,12 +301,10 @@ export function buildGridClipboardPayload({
       includesRowLabel = true;
     }
     for (const column of columnPositions) {
-      const cell = row.values[column];
-      if (!cell) return { ok: false, reason: "Wait for every selected cell to load before copying." };
+      const cell = row.values[column]!;
       if (!appendField(cell.display, spreadsheetFormulaCanExecute(cell))) return clipboardByteLimitError();
     }
-    const outputRow = fields.join("\t");
-    outputRows.push(outputRow);
+    outputRows.push(fields.join("\t"));
   }
 
   return {
@@ -270,8 +314,7 @@ export function buildGridClipboardPayload({
       rowCount,
       columnCount,
       includesRowLabel,
-      completeRow:
-        mode !== "row" || (columnCount === schema.length && schema.every((column) => loadedColumnIds.has(column.id)))
+      completeRow
     }
   };
 }
@@ -434,11 +477,11 @@ function renderClipboardField(value: string, plan: ClipboardFieldPlan): string {
   return `"${plan.neutralizeFormula ? "'" : ""}${value.replaceAll('"', '""')}"`;
 }
 
-function clipboardByteLimitError(): GridClipboardResult {
+function clipboardByteLimitError(): { readonly ok: false; readonly reason: string } {
   return { ok: false, reason: "Copy is limited to 4 MiB of displayed text. Select a smaller range." };
 }
 
-function clipboardCellLimitError(): GridClipboardResult {
+function clipboardCellLimitError(): { readonly ok: false; readonly reason: string } {
   return {
     ok: false,
     reason: `Copy is limited to ${maximumClipboardCells.toLocaleString()} cells. Select a smaller range.`

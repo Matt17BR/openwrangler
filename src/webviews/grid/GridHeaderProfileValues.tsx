@@ -145,6 +145,23 @@ export function useGridHeaderProfiles({
     [onVisibleSummaryColumnsChange]
   );
 
+  const hasVisibleSummaryDistribution = useMemo(
+    () =>
+      showProfiles &&
+      !disabled &&
+      visibleColumns.some((column) => {
+        const summary = summaryByColumnId.get(column.id);
+        return summary?.visualization !== undefined;
+      }),
+    [disabled, showProfiles, summaryByColumnId, visibleColumns]
+  );
+  const fitStateRef = useRef(fitState);
+  const fitAnnouncementRef = useRef(fitAnnouncement);
+  useLayoutEffect(() => {
+    fitStateRef.current = fitState;
+    fitAnnouncementRef.current = fitAnnouncement;
+  }, [fitAnnouncement, fitState]);
+
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const header = headerRef.current;
@@ -158,12 +175,14 @@ export function useGridHeaderProfiles({
       if (!showProfiles || disabled) return;
       const scrollerHeight = scroller.clientHeight;
       if (scrollerHeight <= 0) return;
+      const currentFitState = fitStateRef.current;
+      const currentAnnouncement = fitAnnouncementRef.current;
       const hasDistributions = header.querySelector(".summaryDistribution") !== null;
       if (!hasDistributions) {
-        if (fitState.sessionId === sessionId && fitState.compact) {
+        if (currentFitState.sessionId === sessionId && currentFitState.compact) {
           setFitState({ compact: false, sessionId });
         }
-        if (fitAnnouncement.sessionId === sessionId && fitAnnouncement.message !== "") {
+        if (currentAnnouncement.sessionId === sessionId && currentAnnouncement.message !== "") {
           setFitAnnouncement({ message: "", sessionId });
         }
         return;
@@ -174,7 +193,7 @@ export function useGridHeaderProfiles({
       // which would make a 200%-zoom editor compact profiles too early.
       const expandedHeight = profileHeaderHeight(header, false);
       if (expandedHeight <= 0) return;
-      const currentCompact = fitState.sessionId === sessionId && fitState.compact;
+      const currentCompact = currentFitState.sessionId === sessionId && currentFitState.compact;
       const nextCompact = currentCompact
         ? scrollerHeight < expandedHeight + gridRowHeight + headerProfileFitTolerance
         : scrollerHeight - expandedHeight < gridRowHeight;
@@ -208,20 +227,7 @@ export function useGridHeaderProfiles({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateProfileFit);
     };
-  }, [
-    disabled,
-    fitAnnouncement.message,
-    fitAnnouncement.sessionId,
-    fitState.compact,
-    fitState.sessionId,
-    headerCategoryLimit,
-    scrollerRef,
-    sessionId,
-    showProfiles,
-    summaries,
-    valueMode,
-    visibleColumns
-  ]);
+  }, [disabled, hasVisibleSummaryDistribution, headerCategoryLimit, scrollerRef, sessionId, showProfiles, valueMode]);
 
   const completenessForColumn = useCallback(
     (columnId: string): { validRatio: number; missingRatio: number } | undefined => {
